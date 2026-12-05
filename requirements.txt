@@ -1,0 +1,2 @@
+# Optional manifest decoder for Android binary XML / APK metadata.
+androguard==4.1.4
