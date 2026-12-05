@@ -91,7 +91,7 @@ jobs:
         with:
           gradle-version: '8.9'
       - name: Download debug APK
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: safeapk-debug-apk
           path: release-assets
