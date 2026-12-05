@@ -1,0 +1,28 @@
+# Android / Gradle
+.gradle/
+**/build/
+local.properties
+*.iml
+.idea/
+.DS_Store
+
+# Signing material - NEVER commit keystores or passwords
+*.jks
+*.keystore
+*.pem
+*.p12
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.venv/
+venv/
+
+# Local scan outputs / samples
+*.apk
+*.aab
+reports/
+scan-report.json
+scan-report.md
