@@ -1,65 +1,118 @@
-# SafeAPK Inspector 2.2.0
+# SafeAPK Inspector 2.3.1
 
-Privacy-first Android APK static-analysis project. It includes an Android app and
-an offline Python CLI. It is designed to help users triage suspicious APKs such
-as repackaged/modded apps that may ask for Accessibility, Device Admin, broad
-file access, or attempt to send files to Telegram/Firebase/other endpoints.
+SafeAPK Inspector is an Android anti-malware triage app with an offline APK scanner, a Rust native archive-analysis core, and a Python CLI for deeper static analysis. It is defensive software: it never installs or launches samples, uploads device data, or attempts to take control of the phone.
 
-**It is not a full runtime sandbox or a guarantee that an app is safe.** Neither
-scanner installs or launches the APK. Runtime behavior needs a separate,
-disposable emulator lab.
+> **Build status:** this archive contains source code and CI build instructions. It is not itself an installable APK. The GitHub Actions workflow builds and verifies the APK, including its Rust JNI libraries. This workspace did not have Android SDK, Gradle, or Rust installed, so a device-install test has not been claimed.
 
-**This repository ZIP is source code, not an installable APK.** Build the APK in
-Android Studio or download `app-debug.apk` from the GitHub Actions artifact after
-the workflow completes. See [INSTALL_TROUBLESHOOTING.md](INSTALL_TROUBLESHOOTING.md).
+## What is new in 2.3.1
 
-## Project features
+- Fixed the AGP 9 build configuration to use built-in Kotlin rather than applying the removed/duplicate Android Kotlin plugin.
+- Fixed Rust JNI report output so the native engine reports the URL indicator count correctly.
+- Updated the app version to 2.3.1 (version code 6).
 
-### Android app
+- Material 3 Jetpack Compose interface with Home, Apps, Device, and Reports screens.
+- Installed-app inventory scan after a one-time prominent disclosure and consent.
+- User-installed apps are scanned by default; system apps are optional.
+- Android package-added and package-replaced events queue a local post-install static scan through WorkManager, after the user has consented.
+- Base APK and split APK files are included when Android exposes readable paths.
+- Rust JNI scanner analyzes archive entries, DEX/native/config strings, URLs, Telegram-shaped tokens/IDs, Firebase hosts, upload-like paths, code indicators, and relevant embedded files.
+- Kotlin scanner remains as a fallback if a build does not contain the Rust native library.
+- App inventory and reports stay on-device. There is no `INTERNET`, SMS, contacts, media, camera, microphone, Accessibility, Device Admin, or all-files permission.
+- Reports use clear risk labels, plain-language summaries, evidence counts, and explicit limitations.
 
-- Has a launcher activity and custom adaptive/fallback app icon.
-- Accepts APK files from Android's file picker or from another app's Share menu.
-- Shows a limited local device-safety snapshot: active Device Admin components (where Android exposes them) and enabled Accessibility services.
-- Provides shortcuts to Android settings for reviewing powerful access.
-- Runs offline and has no `INTERNET` permission.
-- Reads APK metadata, package name, version, target SDK and declared permissions.
-- Checks Accessibility service and Device Admin receiver declarations.
-- Searches archive entries such as DEX, XML, JSON/config, assets, native libraries,
-  databases and nested APKs for URL/IP strings and suspicious code indicators.
-- Looks for Telegram bot-token-shaped values, chat/owner/bot ID-like values,
-  common Google/AWS keys, Firebase hosts, upload/sync paths, and references to
-  screen capture, dynamic code loading, device lock/wipe, and boot persistence.
-- Masks token-like values and Telegram numeric identifiers in its report.
-- Calculates SHA-256 and offers an explicit share action for the report.
-- Requests no SMS, contacts, camera, microphone, broad storage, Accessibility,
-  Device Admin, or installed-app inventory permissions.
+## Android app behavior
 
-### Python offline CLI
+### Automatic installed-app inspection
 
-- Scans APK ZIP entries with configurable decompression limits.
-- Produces JSON and Markdown reports.
-- Records a SHA-256 hash and a complete archive-entry inventory (within the
-  maximum 50,000-entry safety limit).
-- Optionally decodes binary Android manifest XML using Androguard.
-- Masks Telegram bot tokens, chat/owner IDs, common Google/AWS/GitHub/Slack/JWT
-  credential-like patterns, and sensitive URL query values.
-- Never installs, launches, extracts to disk, or makes network requests to the APK.
+On the first launch, the app explains why installed-app visibility is needed and asks for consent. If accepted, SafeAPK enumerates apps visible to the security scanner and inspects their installed APK files locally. User-installed apps are checked by default. A switch can include system apps, which may make a full scan substantially slower.
 
-## Scan an APK with Python
+When Android reports a new package installation or package replacement, a non-exported receiver queues a WorkManager job. The worker inspects that package's APK after installation; it does not block installation or stop the app from opening. The result is stored locally and shown in the app the next time it resumes.
+
+The app also refreshes the full inventory scan each time SafeAPK is opened after consent. Users can start a scan manually at any time.
+
+### Selected APK inspection
+
+Users can choose an APK from Android's file picker or share an APK from a file manager. The app copies the selected file into private temporary storage, scans it offline, and deletes the temporary copy. It does not install or execute the selected sample.
+
+### Device-safety page
+
+The app provides a limited view of active Device Admin entries and enabled Accessibility services where Android exposes them. It links to Android Settings pages for Device Admin/security, Accessibility, Notification access, VPN, and app special access. Android may restrict visibility of some settings and services.
+
+SafeAPK cannot silently stop all apps, revoke another app's Device Admin privilege, unlock a locked device, block a factory reset, intercept arbitrary volume-key shortcuts, or bypass Android security controls.
+
+## Static inspection coverage
+
+- **Manifest and permissions:** SMS, contacts, call log, media, microphone, camera, fine/coarse location, all-files, overlays, package installation, usage access and special capabilities.
+- **Privileged components:** Accessibility services, Device Admin receivers, notification listeners, VPN services.
+- **Network indicators:** URLs, WebSocket URLs, IPv4 strings, common Firebase hosts, upload/sync paths.
+- **Telegram indicators:** bot API URLs, bot-token-shaped strings, chat/owner/bot ID-like values. Secret-like values and IDs are masked in reports.
+- **Credentials:** common Google API-key-shaped, AWS, GitHub, Slack and JWT-shaped patterns; matched values are masked.
+- **Code markers:** device lock/wipe APIs, Accessibility APIs, data access APIs, network upload libraries, dynamic DEX loading, boot receivers and related strings.
+- **Archive inventory:** DEX, XML, JSON/config, native `.so`, databases, nested APKs and other relevant entries.
+
+Static indicators are heuristics. A Firebase host, upload URL, camera permission, or Device Admin declaration is not proof of abuse. Encrypted strings, reflection, obfuscation, native code and remotely downloaded payloads can hide behavior. Static scanning cannot prove whether personal data was actually transmitted.
+
+## Privacy and permissions
+
+The Android manifest requests only `android.permission.QUERY_ALL_PACKAGES`. It is used for the app's core antivirus/security function: discovering installed applications so their APKs can be inspected. A first-run disclosure explains that package names, package metadata and APK contents are processed locally. The app has no Internet permission and does not send inventory or reports to a server or Telegram bot.
+
+`QUERY_ALL_PACKAGES` is a restricted permission on Google Play. Antivirus/security apps can be eligible when broad visibility is core functionality, but a Play publication requires an accurate Permissions Declaration Form and compliance with the User Data and prominent-disclosure rules. Review the policy before publishing.
+
+## Build requirements
+
+- JDK 17
+- Android Gradle Plugin 9.3.1 (AGP built-in Kotlin; Compose compiler plugin 2.4.21)
+- Android SDK Platform 37
+- Android Build Tools 36.0.0
+- Android NDK 28.2.13676358
+- Gradle 9.7.0 (AGP 9.3.1 requires at least 9.5.0; KGP 2.4.21 supports Gradle through 9.7.0)
+- Rust stable toolchain with Android targets
+- `cargo-ndk`
+
+### Build Rust JNI libraries
+
+Install Rust stable and targets:
+
+```bash
+rustup toolchain install stable
+rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+cargo install cargo-ndk --locked
+```
+
+Set `ANDROID_NDK_HOME` to the installed NDK directory, then run from the project root:
+
+```bash
+cargo ndk \
+  -t arm64-v8a \
+  -t armeabi-v7a \
+  -t x86_64 \
+  --platform 23 \
+  -o app/src/main/jniLibs \
+  build --release --manifest-path rust/Cargo.toml
+```
+
+### Build Android APK
+
+Open the project in Android Studio after the SDK and NDK are installed, then sync Gradle and run `:app:assembleDebug`. Or install Gradle 9.7.0 and run:
+
+```bash
+gradle --no-daemon :app:assembleDebug
+```
+
+The debug APK will be at `app/build/outputs/apk/debug/app-debug.apk`. This is a test build signed with the debug key. For a public release, configure a persistent signing key and build the release variant.
+
+## Python CLI
 
 Requirements: Python 3.11+.
 
 ```bash
 python -m venv .venv
-# Windows: .venv\\Scripts\\activate
-source .venv/bin/activate
+source .venv/bin/activate      # Windows: .venv\\Scripts\\activate
 python -m pip install -r requirements.txt
-python tools/apk_analyzer.py /path/to/suspicious.apk \
-  --json scan-report.json \
-  --markdown scan-report.md
+python tools/apk_analyzer.py /path/to/sample.apk --json scan.json --markdown scan.md
 ```
 
-For tests and linting:
+Development checks:
 
 ```bash
 python -m pip install -r requirements-dev.txt
@@ -67,146 +120,51 @@ ruff check tools tests
 pytest -q
 ```
 
-The optional Androguard parser improves binary `AndroidManifest.xml` decoding.
-If it is unavailable or fails, string and archive scanning continues, but the
-manifest may be reported as not fully decoded.
-
-## Build Android APK
-
-Requirements: Android Studio, Android SDK Platform 35, Build Tools 35.0.0, and
-JDK 17.
-
-1. Install Gradle 8.9 (the GitHub workflow provisions it automatically).
-2. From the project root, generate a local Gradle wrapper once:
-   `gradle wrapper --gradle-version 8.9`.
-3. Open this project folder in Android Studio and allow Gradle sync.
-4. Select an emulator or test phone, then press **Run**.
-5. To build locally, run `./gradlew :app:assembleDebug` (Windows:
-   `gradlew.bat :app:assembleDebug`) or use Android Studio's APK build menu.
-6. The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
-
-This source archive does not bundle the binary Gradle wrapper JAR. Generating the
-wrapper with the installed Gradle 8.9 creates the standard wrapper files locally;
-the CI workflow uses the Gradle setup action and does not need a checked-in
-wrapper to run this project.
-
-The Android app has no internet permission. It reads only the APK selected by
-the user. The selected file is copied into private temporary storage, scanned
-with bounded archive reads, and deleted after the scan. The app itself can be
-found in the launcher as **SafeAPK Inspector**; it does not need to be set as
-the default APK installer.
-
-## Install on a real Android phone
-
-Do not try to install the source ZIP or the GitHub Actions artifact ZIP. They
-are containers, not Android packages. Extract the Actions artifact ZIP and tap
-`app-debug.apk` inside it. The app supports Android 6.0 (API 23) and newer.
-
-1. Push the source folder to your GitHub repository and wait for the **CI and
-   Android build** workflow to finish successfully.
-2. Open the workflow run, download the `safeapk-debug-apk` artifact, and
-   extract the downloaded ZIP.
-3. On the phone, open `app-debug.apk`. When Android asks, permit your browser or
-   file manager to install unknown apps, then approve the system installer.
-4. Look for **SafeAPK Inspector** in the app launcher. Its icon is a green
-   shield with a check mark.
-
-If Android says the package conflicts with an existing app signed by a
-*different key*, uninstall the older test build first, then install this APK.
-Uninstalling removes that app's local data. A debug APK is for testing and is
-not a Play Store release. Never install an APK if its source or checksum is
-unknown.
+The Python scanner is independent of the Android app. It scans bounded ZIP entries, does not extract files, and never runs or network-connects to the sample.
 
 ## GitHub Actions CI/CD
 
-The workflow is in `.github/workflows/ci.yml`.
+`.github/workflows/ci.yml` runs:
 
-- On pushes, pull requests, and manual runs it runs the Python tests/linter and
-  builds the Android debug APK.
-- The debug APK is checked with Android's `aapt` for package name, launcher activity, and icon, then verified with `apksigner`.
-- The debug APK is uploaded as a workflow artifact for 14 days.
-- Pushing a version tag such as `v2.1.0` triggers a GitHub Release with an APK.
-- Without release-signing secrets, the Release asset is a **debug/test APK**.
-  It is installable for testing but is not a Play Store production build.
+1. Python lint and tests on Python 3.11, 3.12 and 3.13.
+2. Rust format, unit tests and Clippy.
+3. Rust cross-compilation for Android ABIs using the NDK.
+4. Android debug build, package/launcher/icon/permission/native-library checks and APK signature verification.
+5. A version-tag release workflow when `v*` is pushed.
 
-### Publish your own repository
+The debug APK is uploaded as the `safeapk-inspector-debug-apk` artifact for 14 days. To create a release APK with a stable signing identity, configure these repository Actions secrets:
 
-1. Create an empty repository on GitHub.
-2. Extract this ZIP and open a terminal in the `safeapk-inspector` folder.
-3. Run:
-
-```bash
-git init
-git add .
-git commit -m "Initial SafeAPK Inspector project"
-git branch -M main
-git remote add origin https://github.com/YOUR_USERNAME/YOUR_REPOSITORY.git
-git push -u origin main
-```
-
-4. Open the repository's **Actions** tab. GitHub Actions should run automatically.
-5. To publish a version release after the workflow passes:
-
-```bash
-git tag v2.1.0
-git push origin v2.1.0
-```
-
-### Optional production signing for tag releases
-
-For a persistent, signed release build, create your own Android upload/release
-keystore and store these four values under **Repository → Settings → Secrets and
-variables → Actions → New repository secret**:
-
-- `ANDROID_SIGNING_KEYSTORE_BASE64` — base64-encoded `.jks` file
+- `ANDROID_SIGNING_KEYSTORE_BASE64`
 - `ANDROID_SIGNING_STORE_PASSWORD`
 - `ANDROID_SIGNING_KEY_ALIAS`
 - `ANDROID_SIGNING_KEY_PASSWORD`
 
-Keep the keystore and passwords private and backed up. Never commit them to Git.
-The workflow signs `assembleRelease` only when all four secrets are present;
-otherwise it publishes the debug build with an explicit warning. Do not use a
-throwaway key for production because future updates must be signed with the
-same key.
+Do not commit a keystore or passwords. Keep the same signing key for future updates. Without the secrets, the tag release is explicitly labelled as a debug/test APK.
 
-## What the scanner looks for
+## Install from GitHub Actions
 
-| Area | Examples |
-|---|---|
-| Permissions | SMS, contacts, call log, media, microphone, camera, precise location, all-files access, overlay, unknown-app installation, usage access |
-| Privileged components | Accessibility service, Device Admin receiver, notification listener, VPN service |
-| Telegram | `api.telegram.org`, bot-token-shaped strings, chat/owner/bot ID-like values |
-| Backend endpoints | Firebase Realtime Database, Firebase Storage, Firebase App hosts, general URLs/IPs |
-| Data-transfer hints | `upload`, `sendDocument`, `sendPhoto`, `backup`, `sync`, `transfer`, multipart/network APIs |
-| Persistence/control | boot receiver markers, DevicePolicyManager, `lockNow`, `wipeData`, Accessibility APIs |
-| Hidden payload hints | secondary DEX, dynamic class loading, native `.so`, embedded APK, database/config files |
+1. Push this project to your GitHub repository.
+2. Open **Actions** and wait for **CI and Android security build** to pass.
+3. Download the `safeapk-inspector-debug-apk` artifact from that run.
+4. Extract the artifact ZIP and install `app-debug.apk` on Android.
+5. On first launch, read and accept the installed-app inventory disclosure to enable automatic scans.
 
-These are heuristics. A normal app may use Firebase, upload files, or request
-media permissions for legitimate reasons. An APK may also hide behavior through
-obfuscation, encrypted strings, reflection, native code, or code downloaded
-later. A URL/token string does not prove that a connection happened or that
-personal data was sent.
+If installation says a package is signed with a different certificate, uninstall the old test build first. This removes its local data. Never install APKs from unknown sources.
 
-## Android safety boundaries
+## Hardening expectations
 
-A regular Android app cannot silently stop every other app, take over a global
-volume-button sequence while in the background, revoke another app's active
-Device Admin privilege, unlock a locked phone, or prevent a factory reset.
-Android reserves relevant controls for the user, system, or authorized
-enterprise/device-owner management context. SafeAPK Inspector deliberately does
-not attempt to bypass these protections. It provides shortcuts to Android
-Settings so the device owner can review permissions and special access.
+Release builds use R8 code shrinking/obfuscation and the JNI scanner is built as a native library. GitHub Actions verifies the APK package, launcher icon, signature and Rust ABI payload. A persistent release signing key should be stored only in GitHub Actions secrets. No Android client can be made uncrackable: local APKs can be reverse-engineered or repackaged by a determined attacker. These controls raise effort and improve release integrity; they do not guarantee tamper-proofing.
 
-## If a phone may already be compromised
+## Dependabot
 
-1. Stop entering passwords or banking details on the suspect phone.
-2. From a separate trusted device, secure the main email/Google account and
-   financial accounts; revoke unknown sessions and enable stronger sign-in.
-3. Review Accessibility, Device admin apps, Notification access, VPN, Usage
-   access, Install unknown apps, and All files access in Android Settings.
-4. Preserve extortion messages, Telegram handles, payment demands, timestamps,
-   and screenshots. Do not pay or install a random unlocker.
-5. Contact the device maker/carrier or a reputable incident-response service
-   before resetting if evidence or data recovery matters.
+Dependabot checks GitHub Actions, Gradle, Cargo crates and Python packages every Monday at 09:00 Asia/Dhaka. Major version bumps are reviewed separately; merge only after CI passes and release notes have been checked.
 
-See [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) and [SECURITY.md](SECURITY.md).
+## Safe response if a phone may be compromised
+
+1. Stop entering passwords or banking data on the suspect phone.
+2. From a separate trusted device, secure the primary email/Google account and financial accounts; revoke unknown sessions.
+3. Review Accessibility, Device Admin apps, Notification access, VPN, Usage access, Install unknown apps and All files access in Android Settings.
+4. Preserve extortion messages, Telegram handles, payment demands, times and screenshots. Do not pay or install an unknown "unlocker".
+5. Contact the device maker/carrier or a reputable incident-response provider before resetting if evidence or local data matters.
+
+See [SECURITY.md](SECURITY.md), [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md), and [docs/DYNAMIC_SANDBOX_DESIGN.md](docs/DYNAMIC_SANDBOX_DESIGN.md).

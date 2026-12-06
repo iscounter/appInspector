@@ -1,172 +1,98 @@
-# SafeAPK Inspector 2.2.0
+# SafeAPK Inspector 2.3.1 — বাংলা গাইড
 
-এটি একটি privacy-first Android APK static-analysis project। এতে Android app এবং
-offline Python CLI—দুটি অংশ আছে। Mod/repacked APK-তে Accessibility, Device Admin,
-All Files Access, Telegram/Firebase endpoint বা upload-related indicator আছে কি না
-তা পরীক্ষা করতে সাহায্য করবে।
+SafeAPK Inspector একটি Android anti-malware triage app। এতে Material 3 আধুনিক UI, Rust native archive scanner, installed-app scan এবং Python offline APK analyzer রয়েছে। এটি কোনো APK install বা run করে না, এবং ফোনের তথ্য server বা Telegram-এ পাঠায় না।
 
-**এটি পূর্ণ runtime sandbox বা ১০০% malware detector নয়।** কোনো APK install/run
-করে না। আসল runtime behavior পরীক্ষা করতে আলাদা disposable emulator lab দরকার।
+> **গুরুত্বপূর্ণ:** এই ZIP-এ source code আছে, installable APK নেই। GitHub Actions Android APK ও Rust JNI library build এবং verify করবে। এই workspace-এ Android SDK, Gradle এবং Rust toolchain না থাকায় physical phone-এ install পরীক্ষা করা হয়নি।
 
-## Android app-এর কাজ
+## 2.3.1-তে নতুন ফিচার
 
-- Android-এর system file picker দিয়ে ব্যবহারকারী একটি APK নির্বাচন করবেন।
-- App offline চলে; `INTERNET` permission নেই।
-- APK থেকে package name, version, target SDK এবং declared permissions পড়ে।
-- Accessibility Service এবং Device Admin receiver declaration পরীক্ষা করে।
-- DEX, XML, JSON/config, assets, native library, database, nested APK-সহ archive
-  entry-এর string পরীক্ষা করে।
-- URL/IP, Telegram bot-token pattern, chat/owner/bot ID, Google/AWS key pattern,
-  Firebase host, upload/sync path এবং device lock/wipe/dynamic code loading marker খোঁজে।
-- Token এবং Telegram numeric ID report-এ আংশিক mask করে।
-- SHA-256 hash তৈরি করে; ব্যবহারকারী চাইলে report share করতে পারেন।
-- SMS, Contacts, Camera, Microphone, broad storage, Accessibility, Device Admin,
-  internet বা installed-app inventory permission চায় না।
+- AGP 9 built-in Kotlin ব্যবহার করা হয়েছে; duplicate `kotlin-android` plugin conflict সরানো হয়েছে।
+- Rust JNI রিপোর্টে URL count দেখানোর bug ঠিক করা হয়েছে।
+- App version 2.3.1, version code 6।
 
-## Python CLI দিয়ে APK scan
+- আধুনিক Material 3 UI: Home, Apps, Device, Reports।
+- প্রথমবার স্পষ্ট disclosure ও সম্মতির পর installed apps scan স্বয়ংক্রিয়ভাবে শুরু হবে।
+- ডিফল্টভাবে user-installed apps scan হবে; চাইলে system apps-ও scan করা যাবে।
+- নতুন app install বা update হলে Android package event থেকে WorkManager দিয়ে local post-install scan queue হবে।
+- Android যেসব split APK path দেখায়, সেগুলোও scan করা হবে।
+- Rust JNI scanner DEX, XML, assets, native library, URL, IP, Telegram token/ID pattern, Firebase host, upload path এবং suspicious code marker বিশ্লেষণ করে।
+- Rust native library না থাকলে Kotlin scanner fallback হিসেবে কাজ করবে।
+- report সহজ risk label, plain-language summary এবং বিস্তারিত evidence দেখায়।
 
-প্রয়োজন: Python 3.11 বা তার বেশি।
+## Automatic scan কীভাবে কাজ করবে?
 
-```bash
-python -m venv .venv
-# Windows: .venv\\Scripts\\activate
-source .venv/bin/activate
-python -m pip install -r requirements.txt
-python tools/apk_analyzer.py /path/to/suspicious.apk \
-  --json scan-report.json \
-  --markdown scan-report.md
-```
+প্রথমবার অ্যাপ চালালে installed app inventory পড়ার কারণ জানিয়ে consent চাইবে। সম্মতি দিলে SafeAPK ফোনে দৃশ্যমান installed apps-এর APK file scan করবে। ডিফল্টে user-installed apps scan হয়। system apps scan করলে সময় বেশি লাগতে পারে।
 
-Test এবং lint চালাতে:
+Android নতুন package install/update হয়েছে বলে জানালে receiver WorkManager-এ scan job queue করবে। এটি install block করে না, app চালানো বন্ধও করে না; install হওয়ার পর APK static scan করে। report ফোনেই থাকবে এবং SafeAPK পরেরবার সামনে এলে দেখাবে। SafeAPK খুললেও সম্মতির পর installed app inventory আবার scan হয়।
 
-```bash
-python -m pip install -r requirements-dev.txt
-ruff check tools tests
-pytest -q
-```
+## কী কী খুঁজবে?
 
-Binary `AndroidManifest.xml` ভালোভাবে decode করার জন্য optional Androguard ব্যবহার হয়।
-এটি না থাকলে বা decode করতে না পারলে archive/string scan চলবে, তবে manifest
-সম্পূর্ণ decode নাও হতে পারে।
+- SMS, Contacts, Call Log, Camera, Microphone, Location, Media, All Files, Overlay এবং install-package permission declaration।
+- Accessibility Service, Device Admin, Notification Listener, VPN service declaration।
+- Telegram Bot API URL, bot-token pattern, chat/owner ID pattern (mask করা হয়)।
+- Firebase Database/Storage host, URL, IP, upload/sync path।
+- DEX, XML, JSON/config, `.so`, database এবং nested APK।
+- `lockNow`, `wipeData`, Accessibility API, dynamic DEX loading এবং boot persistence-এর মতো code marker।
 
-## Android APK build
+এসব static indicator—malware-এর চূড়ান্ত প্রমাণ নয়। Firebase বা upload URL বৈধ app-এও থাকতে পারে। Static scan দিয়ে নিশ্চিত হওয়া যায় না যে data সত্যিই upload হয়েছে কি না।
 
-প্রয়োজন: Android Studio, Android SDK Platform 35, Build Tools 35.0.0 এবং JDK 17।
+## Privacy এবং Android permission
 
-1. Gradle 8.9 install করুন (GitHub workflow নিজে এটি provision করে)।
-2. Project root-এ একবার `gradle wrapper --gradle-version 8.9` চালিয়ে local
-   Gradle wrapper তৈরি করুন।
-3. Android Studio-তে project folder Open করে Gradle Sync করুন।
-4. Emulator বা test phone বেছে Run চাপুন।
-5. Command line থেকে `./gradlew :app:assembleDebug` চালান (Windows-এ
-   `gradlew.bat :app:assembleDebug`)।
-6. APK পাওয়া যাবে `app/build/outputs/apk/debug/app-debug.apk` ফোল্ডারে।
+Android app manifest-এ শুধু `QUERY_ALL_PACKAGES` permission আছে। এই permission antivirus/security app-এর মূল কাজ—installed apps খুঁজে তাদের APK inspect করার—জন্য ব্যবহার করা হয়েছে। প্রথমবার সম্মতির আগে পরিষ্কার করে জানানো হয় যে inventory এবং APK contents শুধু ফোনেই process হবে। অ্যাপের `INTERNET`, SMS, Contacts, Camera, Microphone, Accessibility, Device Admin বা All Files permission নেই।
 
-এই source ZIP-এ binary Gradle wrapper JAR নেই। Local Gradle 8.9 দিয়ে wrapper
-তৈরি করতে হবে; GitHub CI workflow নিজে Gradle setup action ব্যবহার করে।
+Google Play-তে `QUERY_ALL_PACKAGES` restricted permission। Antivirus/security app যোগ্য হতে পারে, কিন্তু Play Console-এ Permissions Declaration Form এবং user data/disclosure policy মানতে হবে।
 
-App কেবল ব্যবহারকারীর নির্বাচিত APK scan করে। APK private temporary storage-এ কপি
-হয়, সীমিত archive read করে scan হয়, পরে temporary copy delete হয়।
+## Build করতে যা লাগবে
 
-## ফোনে ইনস্টল করার নিয়ম
+- JDK 17
+- Android Gradle Plugin 9.3.1 (built-in Kotlin, Compose compiler plugin 2.4.21)
+- Android SDK Platform 37
+- Build Tools 36.0.0
+- Android NDK 28.2.13676358
+- Gradle 9.7.0
+- Rust stable + Android targets
+- cargo-ndk
 
-Source ZIP বা GitHub Actions artifact ZIP সরাসরি install করা যাবে না। এগুলো ZIP container, Android APK নয়। Artifact ZIP extract করে ভেতরের `app-debug.apk` ফাইলটি install করতে হবে। অ্যাপটি Android 6.0 (API 23) বা পরের সংস্করণে চলার জন্য তৈরি।
-
-1. Source folder নিজের GitHub repository-তে push করো এবং **CI and Android build** workflow সফল হওয়া পর্যন্ত অপেক্ষা করো।
-2. GitHub Actions run খুলে `safeapk-debug-apk` artifact download করো এবং ZIP extract করো।
-3. ফোনে `app-debug.apk` খুলে browser/file manager-কে unknown apps install করার অনুমতি দাও, এরপর Android installer-এর prompt approve করো।
-4. App launcher-এ **SafeAPK Inspector** খুঁজে নাও। Icon সবুজ shield ও check mark।
-
-আগের test build অন্য signing key দিয়ে install করা থাকলে Android package conflict দেখাতে পারে। পুরোনো test app uninstall করে নতুন APK install করো। Uninstall করলে ওই app-এর local data মুছে যাবে। Debug APK শুধু test-এর জন্য; Play Store release নয়। অজানা source-এর APK install করো না।
-
-## GitHub Actions CI/CD
-
-Workflow: `.github/workflows/ci.yml`
-
-- Push, pull request ও manual run-এ Python lint/test এবং Android debug build চলে।
-- Debug APK workflow artifact হিসেবে ১৪ দিন রাখা হয়।
-- `v2.1.0`-এর মতো version tag push করলে GitHub Release তৈরি হয়।
-- Release signing secret না থাকলে Release-এ **debug/test APK** দেওয়া হবে; এটি Play Store production build নয়।
-
-### নিজের GitHub repository-তে upload
-
-1. GitHub-এ একটি empty repository তৈরি করুন।
-2. ZIP extract করে `safeapk-inspector` folder-এ Terminal খুলুন।
-3. নিচের command চালান:
+Rust library build:
 
 ```bash
-git init
-git add .
-git commit -m "Initial SafeAPK Inspector project"
-git branch -M main
-git remote add origin https://github.com/YOUR_USERNAME/YOUR_REPOSITORY.git
-git push -u origin main
+rustup toolchain install stable
+rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+cargo install cargo-ndk --locked
 ```
 
-4. Repository-এর **Actions** tab খুলুন; workflow চলবে।
-5. Workflow pass হলে Release তৈরি করতে:
+`ANDROID_NDK_HOME` সেট করে project root-এ চালাও:
 
 ```bash
-git tag v2.1.0
-git push origin v2.1.0
+cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 --platform 23 -o app/src/main/jniLibs build --release --manifest-path rust/Cargo.toml
 ```
 
-### Production signing (ঐচ্ছিক)
+তারপর Android Studio থেকে Gradle Sync করে `:app:assembleDebug` চালাও। অথবা Gradle 9.7.0 থাকলে:
 
-নিজের Android release keystore তৈরি করে Repository → Settings → Secrets and
-variables → Actions-এ এই চারটি secret যোগ করুন:
+```bash
+gradle --no-daemon :app:assembleDebug
+```
 
-- `ANDROID_SIGNING_KEYSTORE_BASE64` — base64-encoded `.jks` file
-- `ANDROID_SIGNING_STORE_PASSWORD`
-- `ANDROID_SIGNING_KEY_ALIAS`
-- `ANDROID_SIGNING_KEY_PASSWORD`
+APK পাওয়া যাবে `app/build/outputs/apk/debug/app-debug.apk`-এ। এটি debug/test APK। Production release-এর জন্য নিজের persistent signing key লাগবে।
 
-Keystore ও password private রাখুন এবং backup করুন। কখনো Git-এ commit করবেন না।
-চারটি secret থাকলেই workflow signed release APK build করবে; না থাকলে debug APK
-প্রকাশ করবে। Production update-এর জন্য ভবিষ্যতের সব APK একই signing key দিয়ে
-sign করতে হবে।
+## GitHub Actions
 
-## কী কী indicator খোঁজে
+`Actions` workflow Python tests, Rust formatting/tests/Clippy, Android ABI-র জন্য Rust cross-compile, Android APK build, launcher/icon/permission/native-library/signature verification চালায়। Build সফল হলে `safeapk-inspector-debug-apk` artifact download করা যাবে। `v2.3.1`-এর মতো tag push করলে Release তৈরি হবে। স্থায়ী release signing key-এর জন্য README.md-এর GitHub Secrets নির্দেশনা অনুসরণ করো।
 
-- Permission: SMS, Contacts, Call Log, media, microphone, camera, location,
-  All Files Access, overlay, unknown-app installation, usage access।
-- Privileged service: Accessibility, Device Admin, Notification Listener, VPN।
-- Telegram: `api.telegram.org`, bot token pattern, chat/owner/bot ID।
-- Backend: Firebase Realtime Database/Storage/App endpoint, URL ও IP।
-- Data transfer: upload, `sendDocument`, `sendPhoto`, backup, sync, transfer,
-  multipart/network API marker।
-- Persistence/control: boot receiver, DevicePolicyManager, `lockNow`, `wipeData`।
-- Hidden payload: secondary DEX, dynamic class loading, native `.so`, nested APK,
-  database/config file।
+## App hardening
 
-এগুলো heuristic। বৈধ app-এও Firebase, file upload বা media permission থাকতে পারে।
-Obfuscation, encrypted string, reflection, native code বা পরে download করা code scan-এ
-ধরা নাও পড়তে পারে। URL বা token string পাওয়া মানেই data upload হয়েছে—এমন নয়।
+Release build-এ R8 code shrinking/obfuscation চালু থাকে, Rust scanner native library হিসেবে build হয় এবং CI APK package, launcher icon, signature ও native ABI verify করে। Release signing key শুধু GitHub Actions secrets-এ রাখতে হবে। কোনো Android app-কে ১০০% uncrackable করা যায় না; attacker local APK reverse-engineer বা repackage করতে পারে। এই ব্যবস্থা আক্রমণের খরচ বাড়ায়, absolute protection দেয় না।
 
-## Android-এর সীমাবদ্ধতা
+## Dependabot
 
-সাধারণ Android app গোপনে অন্য সব app stop করতে পারে না, background-এ global volume
-button sequence ধরে রাখতে পারে না, অন্য app-এর active Device Admin revoke করতে পারে
-না, phone unlock করতে পারে না বা factory reset আটকাতে পারে না। এই control Android
-user/system/authorized enterprise management-এর জন্য সংরক্ষিত। SafeAPK Inspector
-এসব protection bypass করার চেষ্টা করে না; Android Settings খোলার shortcut দেয় যাতে
-device owner নিজে permission পরীক্ষা করতে পারেন।
+প্রতি সোমবার 09:00 Asia/Dhaka-তে GitHub Actions, Gradle, Cargo এবং Python dependency update PR তৈরি হবে। Major update আলাদা review হবে। CI pass এবং release note review করার পর merge করবে।
 
-## ফোন compromise হয়ে থাকতে পারে মনে হলে
+## ফোন compromised বা extortion হলে
 
-1. সন্দেহজনক ফোনে password বা banking তথ্য লেখা বন্ধ করুন।
-2. অন্য trusted device থেকে email/Google/banking account secure করুন এবং অচেনা
-   session revoke করুন।
-3. Android Settings-এ Accessibility, Device admin apps, Notification access, VPN,
-   Usage access, Install unknown apps এবং All files access পরীক্ষা করুন।
-4. Telegram message, username, payment demand, timestamp ও screenshot evidence রাখুন।
-   টাকা দেবেন না; random unlocker APK install করবেন না।
-5. Data recovery বা evidence দরকার হলে reset করার আগে device maker/carrier বা বিশ্বস্ত
-   incident-response সহায়তা নিন।
+1. সন্দেহজনক ফোনে password বা banking তথ্য লেখা বন্ধ করো।
+2. অন্য trusted device থেকে Google/email/banking account secure করো, অচেনা session revoke করো।
+3. Android Settings-এ Accessibility, Device Admin, Notification access, VPN, Usage access, Install unknown apps এবং All Files Access দেখো।
+4. extortion message, Telegram ID, টাকা দাবির তথ্য ও screenshot সংরক্ষণ করো। অচেনা unlocker install বা টাকা পাঠিও না।
+5. data বা evidence দরকার হলে reset করার আগে device maker/carrier বা trusted incident-response specialist-এর পরামর্শ নাও।
 
-আরও: [Threat model](docs/THREAT_MODEL.md) এবং [Security](SECURITY.md)।
-
-
-## জরুরি কথা
-
-এই repository ZIP source code, installable APK নয়। Android Studio দিয়ে APK build করতে হবে অথবা GitHub Actions সফল হওয়ার পর artifact ZIP extract করে `app-debug.apk` নিতে হবে। বিস্তারিত: `INSTALL_TROUBLESHOOTING.md`।
+আরও তথ্য: [README.md](README.md), [SECURITY.md](SECURITY.md), [Threat model](docs/THREAT_MODEL.md)।

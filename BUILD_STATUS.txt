@@ -1,9 +1,16 @@
-SafeAPK Inspector 2.2.0 — build status
+SafeAPK Inspector 2.3.1 — build status
 
-This source package includes the Android launcher app, app icon resources, APK static analyzer, tests, and GitHub Actions build workflow.
+Source package: ready; includes Android app, Rust JNI scanner, Python CLI, docs, Dependabot and GitHub Actions.
+Modern Android UI: Material 3 Compose dashboard with Home, Apps, Device and Reports tabs, risk explanations and expandable technical evidence.
+Installed-app scan: one-time prominent disclosure and consent; scans user apps on launch by default, with optional system-app scanning.
+Post-install monitoring: PACKAGE_ADDED and PACKAGE_REPLACED events queue a WorkManager static scan after installation; this does not block installation or app launch.
+Rust engine: bounded offline APK archive scanner exposed over JNI; CI cross-compiles arm64-v8a, armeabi-v7a and x86_64. Kotlin static analyzer remains the fallback if the native library is missing.
+Python tests: 19 passed in this workspace.
+XML resources and project YAML: parsed successfully.
+Ruff: unavailable locally; CI installs the pinned Ruff version and runs lint.
+Rust tests/Clippy/format: not run locally because Rust/Cargo are not installed; CI performs these checks.
+Android APK build/device installation: not run locally because Android SDK/Gradle/NDK are not installed. The GitHub Actions build must pass before installing the debug APK.
 
-No Android APK binary is included in this ZIP. The current build container does not have the Android SDK, Android Build Tools, or Gradle installed, and outbound downloads are blocked, so I could not truthfully claim a compiled APK or on-device installation test.
+Build configuration: AGP 9.3.1 uses built-in Kotlin; the Compose compiler plugin selects Kotlin 2.4.21. Gradle 9.7.0 is within the published Kotlin compatibility range.
 
-After the source is pushed to GitHub, the workflow builds app-debug.apk, verifies its package ID, launcher activity, icon and APK signature, and uploads it as the safeapk-debug-apk artifact. Download and extract that artifact ZIP to get the .apk installer.
-
-This is a static APK analyzer plus a limited local device-safety dashboard. It is not a full runtime sandbox, does not run suspicious apps, and cannot bypass Android device-owner restrictions.
+Important limits: the app statically scans APK files and metadata only. Android app sandboxing prevents it from reading other apps' private databases/private app data. Static indicators do not prove that data was transmitted. The app does not launch samples or monitor live network traffic. Package-added scans occur after installation and do not block the app from opening. QUERY_ALL_PACKAGES is restricted on Google Play and requires a valid core antivirus/security use case declaration.

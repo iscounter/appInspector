@@ -1,17 +1,19 @@
 # Changelog
 
-## 2.2.0
+## 2.3.1 — Build compatibility, JNI fix and 2.3.0 feature maintenance
 
-- Added adaptive and legacy launcher icons and explicitly declared the app icon in the manifest.
-- Added APK sharing support so a selected APK can be sent to SafeAPK Inspector from a file manager.
-- Added a limited local device-safety view for enabled Accessibility services and active Device Admin components.
-- Added security-settings shortcuts and a refreshed dashboard.
-- Lowered the minimum Android version to API 23 (Android 6.0).
-- Added CI checks for package identity, launcher activity, icon resources, and APK signature.
-- Added Android packaging regression tests and install troubleshooting instructions.
+- Replaced the legacy View layout with a Material 3 Compose dashboard and bottom navigation.
+- Added a consent-first installed-app inventory scan; user apps are scanned by default and system apps are optional.
+- Added post-install/post-update package event handling with a local WorkManager scan job.
+- Added split APK inspection when Android exposes readable split paths.
+- Added Rust JNI archive scanner with bounded archive reads, DEX/config/native file inspection and secret masking.
+- Kept Kotlin static analysis as a safe fallback when a Rust library is not present in a local/non-CI build.
+- Added readable risk explanations and expandable technical evidence in reports.
+- Added Cargo dependency update monitoring and Rust formatting, test and Clippy jobs in CI.
+- Updated Python analyzer report version to 2.3.1.
 
-## 2.1.0
+## 2.2.1 — Dependency and CI maintenance
 
-- Added bounded archive scanning for APKs and expanded endpoint/credential indicator collection.
-- Added masking for token-like values and secret-bearing URL query parameters.
-- Added GitHub Actions Android debug builds and Python tests.
+- Added Dependabot updates for GitHub Actions, Gradle and Python.
+- Updated pytest and Ruff pins, plus GitHub Actions versions.
+- Corrected Android launcher icon resources and improved APK sharing/install documentation.

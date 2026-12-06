@@ -20,6 +20,7 @@ class ApkAnalyzer(private val packageManager: PackageManager) {
         val targetSdk: String,
         val sha256: String,
         val findingCount: Int,
+        val riskLevel: String,
         val reportText: String
     )
 
@@ -91,8 +92,10 @@ class ApkAnalyzer(private val packageManager: PackageManager) {
         val fileLines = content.suspiciousFiles.distinct().take(100).map { "• $it" }
         val inventoryLines = content.fileInventory.take(100).map { "• $it" }
 
+        val rustSummary = RustScanner.scanSummary(apk)
         val reportText = buildString {
-            appendLine("SAFEAPK INSPECTOR v2.1.0 — OFFLINE STATIC REPORT")
+            appendLine("SAFEAPK INSPECTOR v2.3.1 — OFFLINE STATIC REPORT")
+            appendLine(rustSummary)
             appendLine("APP: $appName")
             appendLine("PACKAGE: $packageName")
             appendLine("VERSION: ${info.versionName ?: "Unknown"}")
@@ -151,6 +154,12 @@ class ApkAnalyzer(private val packageManager: PackageManager) {
             targetSdk = (appInfo?.targetSdkVersion ?: -1).toString(),
             sha256 = sha256(apk),
             findingCount = findings.size,
+            riskLevel = when {
+                overall.startsWith("HIGH") -> "HIGH"
+                overall.startsWith("REVIEW") -> "REVIEW"
+                overall.startsWith("LOWER") -> "LOW"
+                else -> "CLEAR"
+            },
             reportText = reportText
         )
     }

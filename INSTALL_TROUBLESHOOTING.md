@@ -2,7 +2,7 @@
 
 ## First, make sure you have an APK
 
-- `SafeAPKInspector-v2.2.0-source.zip` is source code, not an installer.
+- `SafeAPKInspector-v2.3.1-source.zip` is source code, not an installer.
 - A GitHub Actions artifact download is also a ZIP. Extract it first.
 - The Android installer must receive `app-debug.apk` (or a signed `.apk` release file), not a ZIP, AAB, folder, or source archive.
 
@@ -10,7 +10,7 @@
 
 - Launcher label: `SafeAPK Inspector`
 - Package name: `com.safescan.apkguard`
-- Version: `2.2.0` (version code 3)
+- Version: `2.3.1` (version code 6)
 - Minimum Android: 6.0 / API 23
 - Launcher icon: green shield with a check mark
 

@@ -44,6 +44,7 @@ def test_scanner_detects_known_static_indicators(tmp_path: Path) -> None:
     report = analyze_apk(apk_path)
 
     assert report["sha256"]
+    assert report["version"] == "2.3.1"
     assert report["manifest"]["package"] == "org.example.test"
     assert "android.permission.READ_MEDIA_IMAGES" in report["manifest"]["permissions"]
     assert any("Telegram bot-token-shaped" in item for item in report["indicators"]["secret_patterns_masked"])
@@ -146,12 +147,15 @@ def test_nested_apk_dex_native_and_database_inventory(tmp_path: Path) -> None:
     assert "embedded APK" in files
 
 
-def test_android_app_manifest_requests_no_runtime_or_network_permissions() -> None:
+def test_android_app_requests_only_package_inventory_permission() -> None:
     import xml.etree.ElementTree as ET
 
     manifest = ET.parse(ROOT / "app/src/main/AndroidManifest.xml").getroot()
-    uses_permissions = [node for node in manifest if node.tag.endswith("uses-permission")]
-    assert uses_permissions == []
+    uses_permissions = [node.get("{http://schemas.android.com/apk/res/android}name") for node in manifest if node.tag.endswith("uses-permission")]
+    assert uses_permissions == ["android.permission.QUERY_ALL_PACKAGES"]
+    assert "android.permission.INTERNET" not in uses_permissions
+    assert "android.permission.READ_SMS" not in uses_permissions
+    assert "android.permission.MANAGE_EXTERNAL_STORAGE" not in uses_permissions
 
 
 def test_scanner_rejects_non_positive_scan_limits(tmp_path: Path) -> None:

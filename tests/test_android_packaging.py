@@ -32,7 +32,71 @@ def test_launcher_icon_resources_exist():
     assert (ROOT / "app/src/main/res/drawable/ic_launcher_foreground.xml").is_file()
 
 
-def test_app_does_not_request_high_risk_permissions():
+def test_app_requests_only_the_inventory_permission_needed_for_antivirus():
     manifest = ET.parse(ROOT / "app/src/main/AndroidManifest.xml").getroot()
     permissions = [child.get(ANDROID_NS + "name") for child in manifest.findall("uses-permission")]
-    assert permissions == []
+    assert permissions == ["android.permission.QUERY_ALL_PACKAGES"]
+    forbidden = {
+        "android.permission.INTERNET", "android.permission.READ_SMS",
+        "android.permission.READ_CONTACTS", "android.permission.CAMERA",
+        "android.permission.RECORD_AUDIO", "android.permission.MANAGE_EXTERNAL_STORAGE",
+        "android.permission.BIND_ACCESSIBILITY_SERVICE", "android.permission.BIND_DEVICE_ADMIN",
+    }
+    assert not forbidden.intersection(permissions)
+
+
+def test_installed_app_inventory_is_declared_for_security_scan():
+    manifest = ET.parse(ROOT / "app/src/main/AndroidManifest.xml").getroot()
+    permissions = [child.get(ANDROID_NS + "name") for child in manifest.findall("uses-permission")]
+    assert "android.permission.QUERY_ALL_PACKAGES" in permissions
+
+
+def test_modern_compose_ui_and_installed_scan_are_wired():
+    app_gradle = (ROOT / "app/build.gradle.kts").read_text(encoding="utf-8")
+    main_activity = (ROOT / "app/src/main/java/com/safescan/apkguard/MainActivity.kt").read_text(encoding="utf-8")
+    scanner = (ROOT / "app/src/main/java/com/safescan/apkguard/InstalledAppScanner.kt").read_text(encoding="utf-8")
+    assert "buildFeatures" in app_gradle and "compose = true" in app_gradle
+    assert "Scan installed apps" in main_activity
+    assert "installed_scan_consent" in main_activity
+    assert "getInstalledApplications" in scanner
+    assert "splitSourceDirs" in scanner
+    receiver = (ROOT / "app/src/main/java/com/safescan/apkguard/PackageChangeReceiver.kt").read_text(encoding="utf-8")
+    worker = (ROOT / "app/src/main/java/com/safescan/apkguard/NewInstallScanWorker.kt").read_text(encoding="utf-8")
+    assert "PACKAGE_ADDED" in (ROOT / "app/src/main/AndroidManifest.xml").read_text(encoding="utf-8")
+    assert "NewInstallScanWorker" in receiver and "ApkAnalyzer" in worker
+
+
+def test_rust_native_engine_is_present_and_privacy_bounded():
+    cargo_manifest = ROOT / "rust/Cargo.toml"
+    rust_source = ROOT / "rust/src/lib.rs"
+    jni_bridge = ROOT / "app/src/main/java/com/safescan/apkguard/RustScanner.java"
+    workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    assert cargo_manifest.is_file() and rust_source.is_file() and jni_bridge.is_file()
+    code = rust_source.read_text(encoding="utf-8")
+    assert "MAX_ENTRY_BYTES" in code and "MAX_TOTAL_BYTES" in code
+    assert "[REDACTED]" in code and "ZipArchive" in code
+    assert "cargo ndk" in workflow and "libsafeapk_rust.so" in workflow
+
+
+def test_agp9_uses_builtin_kotlin_without_duplicate_android_plugin():
+    root_gradle = (ROOT / "build.gradle.kts").read_text(encoding="utf-8")
+    app_gradle = (ROOT / "app/build.gradle.kts").read_text(encoding="utf-8")
+    assert 'id("org.jetbrains.kotlin.android")' not in root_gradle
+    assert 'id("org.jetbrains.kotlin.android")' not in app_gradle
+    assert 'id("org.jetbrains.kotlin.plugin.compose")' in root_gradle
+    assert 'id("org.jetbrains.kotlin.plugin.compose")' in app_gradle
+    assert 'versionName = "2.3.1"' in app_gradle
+    assert 'versionCode = 6' in app_gradle
+
+
+def test_rust_jni_summary_reports_url_count_not_a_missing_key():
+    bridge = (ROOT / "app/src/main/java/com/safescan/apkguard/RustScanner.java").read_text(encoding="utf-8")
+    assert 'length(json, "urls")' in bridge
+    assert 'urlsLength' not in bridge
+
+
+def test_rust_jni_entrypoint_is_exported_with_expected_java_name():
+    rust = (ROOT / "rust/src/lib.rs").read_text(encoding="utf-8")
+    assert "#[allow(non_snake_case)]" in rust
+    assert "Java_com_safescan_apkguard_RustScanner_scanApk" in rust
+    assert "catch_unwind" in rust
