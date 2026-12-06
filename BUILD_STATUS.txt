@@ -1,0 +1,9 @@
+SafeAPK Inspector 2.2.0 — build status
+
+This source package includes the Android launcher app, app icon resources, APK static analyzer, tests, and GitHub Actions build workflow.
+
+No Android APK binary is included in this ZIP. The current build container does not have the Android SDK, Android Build Tools, or Gradle installed, and outbound downloads are blocked, so I could not truthfully claim a compiled APK or on-device installation test.
+
+After the source is pushed to GitHub, the workflow builds app-debug.apk, verifies its package ID, launcher activity, icon and APK signature, and uploads it as the safeapk-debug-apk artifact. Download and extract that artifact ZIP to get the .apk installer.
+
+This is a static APK analyzer plus a limited local device-safety dashboard. It is not a full runtime sandbox, does not run suspicious apps, and cannot bypass Android device-owner restrictions.

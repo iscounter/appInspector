@@ -1,4 +1,4 @@
-# SafeAPK Inspector 2.1.0
+# SafeAPK Inspector 2.2.0
 
 Privacy-first Android APK static-analysis project. It includes an Android app and
 an offline Python CLI. It is designed to help users triage suspicious APKs such
@@ -9,11 +9,18 @@ file access, or attempt to send files to Telegram/Firebase/other endpoints.
 scanner installs or launches the APK. Runtime behavior needs a separate,
 disposable emulator lab.
 
+**This repository ZIP is source code, not an installable APK.** Build the APK in
+Android Studio or download `app-debug.apk` from the GitHub Actions artifact after
+the workflow completes. See [INSTALL_TROUBLESHOOTING.md](INSTALL_TROUBLESHOOTING.md).
+
 ## Project features
 
 ### Android app
 
-- Uses Android's system document picker. The user chooses one APK.
+- Has a launcher activity and custom adaptive/fallback app icon.
+- Accepts APK files from Android's file picker or from another app's Share menu.
+- Shows a limited local device-safety snapshot: active Device Admin components (where Android exposes them) and enabled Accessibility services.
+- Provides shortcuts to Android settings for reviewing powerful access.
 - Runs offline and has no `INTERNET` permission.
 - Reads APK metadata, package name, version, target SDK and declared permissions.
 - Checks Accessibility service and Device Admin receiver declarations.
@@ -85,7 +92,30 @@ wrapper to run this project.
 
 The Android app has no internet permission. It reads only the APK selected by
 the user. The selected file is copied into private temporary storage, scanned
-with bounded archive reads, and deleted after the scan.
+with bounded archive reads, and deleted after the scan. The app itself can be
+found in the launcher as **SafeAPK Inspector**; it does not need to be set as
+the default APK installer.
+
+## Install on a real Android phone
+
+Do not try to install the source ZIP or the GitHub Actions artifact ZIP. They
+are containers, not Android packages. Extract the Actions artifact ZIP and tap
+`app-debug.apk` inside it. The app supports Android 6.0 (API 23) and newer.
+
+1. Push the source folder to your GitHub repository and wait for the **CI and
+   Android build** workflow to finish successfully.
+2. Open the workflow run, download the `safeapk-debug-apk` artifact, and
+   extract the downloaded ZIP.
+3. On the phone, open `app-debug.apk`. When Android asks, permit your browser or
+   file manager to install unknown apps, then approve the system installer.
+4. Look for **SafeAPK Inspector** in the app launcher. Its icon is a green
+   shield with a check mark.
+
+If Android says the package conflicts with an existing app signed by a
+*different key*, uninstall the older test build first, then install this APK.
+Uninstalling removes that app's local data. A debug APK is for testing and is
+not a Play Store release. Never install an APK if its source or checksum is
+unknown.
 
 ## GitHub Actions CI/CD
 
@@ -93,6 +123,7 @@ The workflow is in `.github/workflows/ci.yml`.
 
 - On pushes, pull requests, and manual runs it runs the Python tests/linter and
   builds the Android debug APK.
+- The debug APK is checked with Android's `aapt` for package name, launcher activity, and icon, then verified with `apksigner`.
 - The debug APK is uploaded as a workflow artifact for 14 days.
 - Pushing a version tag such as `v2.1.0` triggers a GitHub Release with an APK.
 - Without release-signing secrets, the Release asset is a **debug/test APK**.

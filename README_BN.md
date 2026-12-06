@@ -1,4 +1,4 @@
-# SafeAPK Inspector 2.1.0
+# SafeAPK Inspector 2.2.0
 
 এটি একটি privacy-first Android APK static-analysis project। এতে Android app এবং
 offline Python CLI—দুটি অংশ আছে। Mod/repacked APK-তে Accessibility, Device Admin,
@@ -67,6 +67,17 @@ Binary `AndroidManifest.xml` ভালোভাবে decode করার জন
 
 App কেবল ব্যবহারকারীর নির্বাচিত APK scan করে। APK private temporary storage-এ কপি
 হয়, সীমিত archive read করে scan হয়, পরে temporary copy delete হয়।
+
+## ফোনে ইনস্টল করার নিয়ম
+
+Source ZIP বা GitHub Actions artifact ZIP সরাসরি install করা যাবে না। এগুলো ZIP container, Android APK নয়। Artifact ZIP extract করে ভেতরের `app-debug.apk` ফাইলটি install করতে হবে। অ্যাপটি Android 6.0 (API 23) বা পরের সংস্করণে চলার জন্য তৈরি।
+
+1. Source folder নিজের GitHub repository-তে push করো এবং **CI and Android build** workflow সফল হওয়া পর্যন্ত অপেক্ষা করো।
+2. GitHub Actions run খুলে `safeapk-debug-apk` artifact download করো এবং ZIP extract করো।
+3. ফোনে `app-debug.apk` খুলে browser/file manager-কে unknown apps install করার অনুমতি দাও, এরপর Android installer-এর prompt approve করো।
+4. App launcher-এ **SafeAPK Inspector** খুঁজে নাও। Icon সবুজ shield ও check mark।
+
+আগের test build অন্য signing key দিয়ে install করা থাকলে Android package conflict দেখাতে পারে। পুরোনো test app uninstall করে নতুন APK install করো। Uninstall করলে ওই app-এর local data মুছে যাবে। Debug APK শুধু test-এর জন্য; Play Store release নয়। অজানা source-এর APK install করো না।
 
 ## GitHub Actions CI/CD
 
@@ -154,3 +165,8 @@ device owner নিজে permission পরীক্ষা করতে পা�
    incident-response সহায়তা নিন।
 
 আরও: [Threat model](docs/THREAT_MODEL.md) এবং [Security](SECURITY.md)।
+
+
+## জরুরি কথা
+
+এই repository ZIP source code, installable APK নয়। Android Studio দিয়ে APK build করতে হবে অথবা GitHub Actions সফল হওয়ার পর artifact ZIP extract করে `app-debug.apk` নিতে হবে। বিস্তারিত: `INSTALL_TROUBLESHOOTING.md`।

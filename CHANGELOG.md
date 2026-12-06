@@ -1,16 +1,17 @@
 # Changelog
 
-## 2.1.0 — 2026-12-05
+## 2.2.0
 
-- Expanded APK archive inventory and indicators for XML/config files, native
-  libraries, databases, nested APKs, DEX, Telegram, Firebase, upload paths,
-  dynamic code loading, and Android device-control APIs.
-- Added Telegram chat/owner/bot ID pattern detection with partial masking.
-- Fixed Telegram bot-token detection when the token appears directly after
-  `/bot` in a URL.
-- Redacted Telegram bot tokens and sensitive query parameters from URL reports.
-- Added correlation finding for network permission + personal-data permission
-  + upload-related indicators.
-- Added Python JSON/Markdown CLI report coverage and GitHub Actions CI/CD.
-- Documented Android security boundaries and the proposed isolated runtime-lab
-  architecture.
+- Added adaptive and legacy launcher icons and explicitly declared the app icon in the manifest.
+- Added APK sharing support so a selected APK can be sent to SafeAPK Inspector from a file manager.
+- Added a limited local device-safety view for enabled Accessibility services and active Device Admin components.
+- Added security-settings shortcuts and a refreshed dashboard.
+- Lowered the minimum Android version to API 23 (Android 6.0).
+- Added CI checks for package identity, launcher activity, icon resources, and APK signature.
+- Added Android packaging regression tests and install troubleshooting instructions.
+
+## 2.1.0
+
+- Added bounded archive scanning for APKs and expanded endpoint/credential indicator collection.
+- Added masking for token-like values and secret-bearing URL query parameters.
+- Added GitHub Actions Android debug builds and Python tests.
