@@ -1,0 +1,15 @@
+[
+  "tests/test_android_packaging.py::test_app_does_not_request_high_risk_permissions",
+  "tests/test_android_packaging.py::test_launcher_icon_resources_exist",
+  "tests/test_android_packaging.py::test_manifest_declares_launcher_and_icon",
+  "tests/test_apk_analyzer.py::test_android_app_manifest_requests_no_runtime_or_network_permissions",
+  "tests/test_apk_analyzer.py::test_chat_id_is_detected_and_partially_masked",
+  "tests/test_apk_analyzer.py::test_invalid_file_is_rejected",
+  "tests/test_apk_analyzer.py::test_markdown_report_is_created",
+  "tests/test_apk_analyzer.py::test_nested_apk_dex_native_and_database_inventory",
+  "tests/test_apk_analyzer.py::test_scanner_detects_known_static_indicators",
+  "tests/test_apk_analyzer.py::test_scanner_rejects_non_positive_scan_limits",
+  "tests/test_apk_analyzer.py::test_secrets_are_masked_not_emitted_in_raw_form",
+  "tests/test_apk_analyzer.py::test_sensitive_url_query_values_are_redacted",
+  "tests/test_apk_analyzer.py::test_telegram_token_is_found_but_never_leaked_in_url_or_report"
+]
