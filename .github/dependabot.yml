@@ -4,11 +4,64 @@ updates:
     directory: /
     schedule:
       interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Asia/Dhaka
+    open-pull-requests-limit: 10
+    groups:
+      github-actions-minor-and-patch:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
+
   - package-ecosystem: gradle
     directory: /
     schedule:
       interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Asia/Dhaka
+    open-pull-requests-limit: 10
+    groups:
+      android-toolchain-minor-and-patch:
+        patterns:
+          - "com.android.application"
+          - "org.jetbrains.kotlin.plugin.compose"
+        update-types:
+          - minor
+          - patch
+
   - package-ecosystem: pip
     directory: /
     schedule:
       interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Asia/Dhaka
+    open-pull-requests-limit: 10
+    groups:
+      python-dev-tools-minor-and-patch:
+        patterns:
+          - pytest
+          - ruff
+        update-types:
+          - minor
+          - patch
+
+  - package-ecosystem: cargo
+    directory: "/rust"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Asia/Dhaka
+    open-pull-requests-limit: 10
+    groups:
+      rust-crates-minor-and-patch:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch

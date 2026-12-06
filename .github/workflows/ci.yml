@@ -1,4 +1,4 @@
-name: CI and Android build
+name: CI and Android security build
 
 on:
   push:
@@ -16,85 +16,129 @@ concurrency:
 
 jobs:
   python-tests:
-    name: Python static analyzer tests
+    name: Python static analyzer
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         python-version: ['3.11', '3.12', '3.13']
     steps:
-      - name: Check out source
-        uses: actions/checkout@v6
-      - name: Set up Python
-        uses: actions/setup-python@v7
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
           cache: pip
           cache-dependency-path: requirements-dev.txt
-      - name: Install development dependencies
+      - name: Install Python dependencies
         run: python -m pip install --upgrade pip && python -m pip install -r requirements-dev.txt
-      - name: Lint
+      - name: Lint Python
         run: ruff check tools tests
-      - name: Test
+      - name: Test Python analyzer
         run: pytest -q
 
-  android-debug-build:
-    name: Android debug APK
+  rust-tests:
+    name: Rust native scanner tests
     runs-on: ubuntu-latest
     steps:
-      - name: Check out source
-        uses: actions/checkout@v6
-      - name: Set up Java 17
-        uses: actions/setup-java@v6
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: Check formatting
+        run: cargo fmt --manifest-path rust/Cargo.toml --all -- --check
+      - name: Run Rust tests
+        run: cargo test --manifest-path rust/Cargo.toml --all-targets
+      - name: Run Rust lints
+        run: cargo clippy --manifest-path rust/Cargo.toml --all-targets -- -D warnings
+
+  android-debug-build:
+    name: Android app and Rust JNI build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '17'
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v4
-      - name: Install Android API 35 packages
-        run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
-      - name: Set up Gradle 8.9
-        uses: gradle/actions/setup-gradle@v6
+      - uses: dtolnay/rust-toolchain@stable
         with:
-          gradle-version: '8.9'
-      - name: Build debug APK
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+      - uses: android-actions/setup-android@v4
+      - name: Install Android SDK and NDK
+        run: |
+          sdkmanager 'platforms;android-37' 'build-tools;36.0.0' 'ndk;28.2.13676358'
+          NDK_PATH="$ANDROID_HOME/ndk/28.2.13676358"
+          echo "ANDROID_NDK_HOME=$NDK_PATH" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$NDK_PATH" >> "$GITHUB_ENV"
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --locked
+      - name: Build Rust native libraries for Android
+        run: |
+          cargo ndk \
+            -t arm64-v8a \
+            -t armeabi-v7a \
+            -t x86_64 \
+            --platform 23 \
+            -o app/src/main/jniLibs \
+            build --release --manifest-path rust/Cargo.toml
+          test -s app/src/main/jniLibs/arm64-v8a/libsafeapk_rust.so
+          test -s app/src/main/jniLibs/armeabi-v7a/libsafeapk_rust.so
+          test -s app/src/main/jniLibs/x86_64/libsafeapk_rust.so
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '9.7.0'
+      - name: Build Android debug APK
         run: gradle --no-daemon --stacktrace :app:assembleDebug
+      - name: Verify APK package, launcher, signature, QUERY_ALL_PACKAGES, and Rust libraries
+        run: |
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          AAPT="$ANDROID_HOME/build-tools/36.0.0/aapt"
+          APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          "$AAPT" dump badging "$APK" | tee apk-badging.txt
+          grep -q "package: name='com.safescan.apkguard'" apk-badging.txt
+          grep -q "launchable-activity" apk-badging.txt
+          grep -q "application-icon" apk-badging.txt
+          "$AAPT" dump permissions "$APK" | grep -q 'android.permission.QUERY_ALL_PACKAGES'
+          unzip -l "$APK" | grep -q 'lib/arm64-v8a/libsafeapk_rust.so'
+          "$APKSIGNER" verify --verbose "$APK"
       - name: Upload debug APK
         uses: actions/upload-artifact@v7
         with:
-          name: safeapk-debug-apk
+          name: safeapk-inspector-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
 
   tag-release:
-    name: Publish APK for version tag
+    name: Publish installable APK for version tag
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [python-tests, android-debug-build]
+    needs: [python-tests, rust-tests, android-debug-build]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - name: Check out source
-        uses: actions/checkout@v6
-      - name: Set up Java 17
-        uses: actions/setup-java@v6
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '17'
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v4
-      - name: Install Android API 35 packages
-        run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
-      - name: Set up Gradle 8.9
-        uses: gradle/actions/setup-gradle@v6
+      - uses: dtolnay/rust-toolchain@stable
         with:
-          gradle-version: '8.9'
-      - name: Download debug APK
-        uses: actions/download-artifact@v7
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+      - uses: android-actions/setup-android@v4
+      - name: Install Android SDK and NDK
+        run: |
+          sdkmanager 'platforms;android-37' 'build-tools;36.0.0' 'ndk;28.2.13676358'
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --locked
+      - name: Build Rust native libraries
+        run: |
+          cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 --platform 23 -o app/src/main/jniLibs build --release --manifest-path rust/Cargo.toml
+      - uses: gradle/actions/setup-gradle@v6
         with:
-          name: safeapk-debug-apk
-          path: release-assets
+          gradle-version: '9.7.0'
       - name: Configure optional release signing
         id: signing
         env:
@@ -110,26 +154,30 @@ jobs:
           else
             echo "available=false" >> "$GITHUB_OUTPUT"
           fi
-      - name: Build signed release APK when signing secrets are configured
+      - name: Build release APK when signing secrets are configured
         if: steps.signing.outputs.available == 'true'
         env:
           ANDROID_SIGNING_STORE_PASSWORD: ${{ secrets.ANDROID_SIGNING_STORE_PASSWORD }}
           ANDROID_SIGNING_KEY_ALIAS: ${{ secrets.ANDROID_SIGNING_KEY_ALIAS }}
           ANDROID_SIGNING_KEY_PASSWORD: ${{ secrets.ANDROID_SIGNING_KEY_PASSWORD }}
         run: gradle --no-daemon --stacktrace :app:assembleRelease
-      - name: Select release asset
+      - name: Build debug APK when no release key is configured
+        if: steps.signing.outputs.available != 'true'
+        run: gradle --no-daemon --stacktrace :app:assembleDebug
+      - name: Select APK and write build note
         run: |
+          mkdir -p release-assets
           if [ -f app/build/outputs/apk/release/app-release.apk ]; then
             cp app/build/outputs/apk/release/app-release.apk "release-assets/SafeAPKInspector-${GITHUB_REF_NAME}.apk"
-            echo "This APK was signed using repository-provided Android signing secrets." > release-assets/BUILD-NOTES.txt
+            echo 'Release APK signed with the repository Android signing key.' > release-assets/BUILD-NOTES.txt
           else
-            cp release-assets/app-debug.apk "release-assets/SafeAPKInspector-${GITHUB_REF_NAME}-DEBUG.apk"
-            echo "DEBUG BUILD: no release signing key was configured. For production, configure the four ANDROID_SIGNING_* repository secrets. Debug builds are for testing only." > release-assets/BUILD-NOTES.txt
+            cp app/build/outputs/apk/debug/app-debug.apk "release-assets/SafeAPKInspector-${GITHUB_REF_NAME}-DEBUG.apk"
+            echo 'DEBUG BUILD only. Configure the four ANDROID_SIGNING_* secrets for a persistent release key.' > release-assets/BUILD-NOTES.txt
           fi
       - name: Publish GitHub release
         uses: softprops/action-gh-release@v3
         with:
           files: |
-            release-assets/SafeAPKInspector-${{ github.ref_name }}*.apk
+            release-assets/*.apk
             release-assets/BUILD-NOTES.txt
           generate_release_notes: true
