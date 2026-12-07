@@ -239,7 +239,7 @@ fn scan_apk(path: &Path) -> ScanReport {
         // DEX and native binaries often contain useful ASCII/UTF-8 strings among binary bytes.
         let text = String::from_utf8_lossy(&buffer);
         for capture in url_re.find_iter(&text) {
-            let raw = capture.as_str().trim_end_matches(|c: char| matches!(c, '.' | ',' | ';' | ')' | ']' | '}'));
+            let raw = capture.as_str().trim_end_matches(['.', ',', ';', ')', ']', '}']);
             push_unique(&mut urls, mask_url(raw, &telegram_token_re, &secret_re));
         }
         for capture in telegram_token_re.find_iter(&text) {

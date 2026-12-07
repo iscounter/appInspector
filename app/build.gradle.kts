@@ -12,10 +12,10 @@ android {
 
     defaultConfig {
         applicationId = "com.safescan.apkguard"
-        minSdk = 23
+        minSdk = 24
         targetSdk = 36
-        versionCode = 10
-        versionName = "2.3.5"
+        versionCode = 11
+        versionName = "2.3.6"
     }
 
     compileOptions {
@@ -77,7 +77,7 @@ dependencies {
     androidTestImplementation(composeBom)
 
     implementation("androidx.activity:activity-compose:1.13.0")
-    implementation("androidx.work:work-runtime:2.11.2")
+    implementation("androidx.work:work-runtime:2.12.0")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-tooling-preview")

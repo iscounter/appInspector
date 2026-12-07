@@ -431,7 +431,7 @@ private fun SafeApkApp(
                 MainTab.REPORTS -> ReportsScreen(state, onOpenReport)
             }
             Text(
-                "SAFEAPK INSPECTOR  •  v2.3.5  •  PRIVATE BY DESIGN",
+                "SAFEAPK INSPECTOR  •  v2.3.6  •  PRIVATE BY DESIGN",
                 style = MaterialTheme.typography.labelSmall,
                 color = Color(0xFF8793A2),
                 modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp)

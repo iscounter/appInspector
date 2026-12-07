@@ -1,6 +1,6 @@
-SafeAPK Inspector 2.3.5 — Android SDK alignment
+SafeAPK Inspector 2.3.6 — Clippy and API-24 dependency alignment
 
-Reported Actions run: 47762718802.
+Reported Actions run: 47767161442.
 
 Root cause: :app:checkDebugAarMetadata found 13 dependencies requiring compile SDK API 37.0 or 37.1+, while the module used API 36. The dependencies were the Compose 2026.12.00 dependency set and androidx.core 1.19.0.
 
@@ -8,10 +8,13 @@ Source changes:
 - compileSdk = 37; compileSdkMinor = 2.
 - CI installs platforms;android-37.2 and build-tools;37.0.0 in both Android build jobs.
 - aapt and apksigner verification use build-tools/37.0.0.
-- targetSdk remains 36; minSdk remains 23.
-- App version 2.3.5, version code 10.
+- targetSdk remains 36; minSdk is now 24 (Android 7.0), matching Material 3 Ripple 1.5.0.
+- App version 2.3.6, version code 11.
 
 Verification status:
 - Python tests and local static/configuration checks are run for this source revision.
 - Android SDK/Gradle are not available in this authoring environment; a fresh GitHub Actions run is still required to confirm APK compilation and packaging.
 - No installable APK is claimed until that CI build passes.
+
+- Rust trim_end_matches uses a char-array pattern accepted by Clippy.
+- WorkManager 2.12.0 and cargo-ndk --platform 24 match minSdk 24.

@@ -1,19 +1,21 @@
-# SafeAPK Inspector 2.3.5
+# SafeAPK Inspector 2.3.6
 
 SafeAPK Inspector is an Android anti-malware triage app with an offline APK scanner, a Rust native archive-analysis core, and a Python CLI for deeper static analysis. It is defensive software: it never installs or launches samples, uploads device data, or attempts to take control of the phone.
 
 > **Build status:** this archive contains source code and CI build instructions. It is not itself an installable APK. The GitHub Actions workflow builds and verifies the APK, including its Rust JNI libraries. This workspace did not have Android SDK, Gradle, or Rust installed, so a device-install test has not been claimed.
 
-## What is new in 2.3.5
+## What is new in 2.3.6
 
 - Fixed Ruff `RUF021`, migrated the Rust JNI bridge to `jni 0.22`, and handled the fallible `zip 9` entry-name API.
 - Run Android `cargo ndk` steps from the `rust/` crate directory and corrected the native-library output paths.
-- Added CI regression checks for these fixes and updated to version code 9.
+- Added CI regression checks for Rust/JNI and updated the native build configuration.
 
 - Fixed the AGP 9 build configuration to use built-in Kotlin rather than applying the removed/duplicate Android Kotlin plugin.
 - Fixed Rust JNI report output so the native engine reports the URL indicator count correctly.
-- Updated the app version to 2.3.5 (version code 10).
-- Updated compile SDK to Android 17 QPR2 / API 37.2 for Compose 2026.12.00 and AndroidX dependencies requiring API 37.1+. The app continues to target API 36 and support API 23+.
+- Fixed the Rust Clippy `manual_pattern_char_comparison` lint using a char-array pattern.
+- Updated the app version to 2.3.6 (version code 11).
+- Updated compile SDK to Android 17 QPR2 / API 37.2 for Compose 2026.12.00 and AndroidX dependencies requiring API 37.1+. The app continues to target API 36.
+- Raised `minSdk` to API 24 (Android 7.0) because Material 3 Ripple 1.5.0 declares API 24 as its minimum. WorkManager is now 2.12.0 and the Rust NDK build targets API 24. Android 6.0 / API 23 is no longer supported.
 
 - Material 3 Jetpack Compose interface with Home, Apps, Device, and Reports screens.
 - Installed-app inventory scan after a one-time prominent disclosure and consent.
@@ -92,7 +94,7 @@ cargo ndk \
   -t arm64-v8a \
   -t armeabi-v7a \
   -t x86_64 \
-  --platform 23 \
+  --platform 24 \
   -o ../app/src/main/jniLibs \
   build --release
 cd ..
@@ -131,7 +133,7 @@ The Python scanner is independent of the Android app. It scans bounded ZIP entri
 
 ## GitHub Actions CI/CD
 
-See [CI_REMEDIATION_2.3.5.md](CI_REMEDIATION_2.3.5.md) for the API 37.2 / AAR metadata build fix. Previous JNI, Rust ZIP API, Ruff and formatting fixes are documented in [CI_REMEDIATION_2.3.4.md](CI_REMEDIATION_2.3.4.md).
+See [CI_REMEDIATION_2.3.6.md](CI_REMEDIATION_2.3.6.md) for the API 37.2 / AAR metadata build fix. Previous JNI, Rust ZIP API, Ruff and formatting fixes are documented in [CI_REMEDIATION_2.3.4.md](CI_REMEDIATION_2.3.4.md).
 
 `.github/workflows/ci.yml` runs:
 

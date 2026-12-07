@@ -1,6 +1,14 @@
 # Changelog
 
-## 2.3.5 — Android 17 QPR2 compile SDK alignment
+## 2.3.6 — Clippy and API-24 dependency-floor fix
+
+- Replaced the manual character comparison closure with a Rust character-array pattern to satisfy Clippy with warnings denied.
+- Raised `minSdk` from 23 to 24 because Material 3 Ripple 1.5.0 declares API 24 as its minimum; no manifest override is used.
+- Updated `cargo ndk --platform` to 24 so native libraries match the application minimum.
+- Updated WorkManager to 2.12.0, matching the API-24 minimum, and removed the obsolete Dependabot ignore rule.
+- Updated app/report version to 2.3.6 (version code 11), documentation, and CI regression assertions.
+
+## 2.3.5 — Android 17 QPR2 compile SDK alignment (superseded by 2.3.6)
 
 - Updated `compileSdk` to API 37.2 to satisfy AndroidX AAR metadata requiring API 37.1 or newer.
 - Updated CI SDK installation to the exact `platforms;android-37.2` package and Build Tools 37.0.0.

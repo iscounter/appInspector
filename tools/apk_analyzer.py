@@ -411,7 +411,7 @@ def analyze_apk(path: Path, max_uncompressed_mb: int = 512, max_entry_mb: int = 
     overall = max((item.severity for item in findings), key=lambda severity: ranks.get(severity, 0), default="NONE")
     report = {
         "tool": "SafeAPK Inspector",
-        "version": "2.3.5",
+        "version": "2.3.6",
         "file": path.name,
         "file_size": path.stat().st_size,
         "sha256": sha256_file(path),

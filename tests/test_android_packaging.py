@@ -91,8 +91,10 @@ def test_agp9_uses_builtin_kotlin_without_duplicate_android_plugin():
     assert 'id("org.jetbrains.kotlin.android")' not in app_gradle
     assert 'id("org.jetbrains.kotlin.plugin.compose")' in root_gradle
     assert 'id("org.jetbrains.kotlin.plugin.compose")' in app_gradle
-    assert 'versionName = "2.3.5"' in app_gradle
-    assert 'versionCode = 10' in app_gradle
+    assert 'versionName = "2.3.6"' in app_gradle
+    assert 'versionCode = 11' in app_gradle
+    assert 'minSdk = 24' in app_gradle
+    assert 'androidx.work:work-runtime:2.12.0' in app_gradle
     assert 'compileSdk = 37' in app_gradle
     assert 'compileSdkMinor = 2' in app_gradle
     assert 'buildToolsVersion = "37.0.0"' in app_gradle
@@ -121,17 +123,19 @@ def test_ci_installs_the_same_stable_android_platform_as_compile_sdk():
     workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
     assert workflow.count("platforms;android-37.2") == 2
     assert "platforms;android-36" not in workflow
+    assert workflow.count("--platform 24") == 2
     assert workflow.count("build-tools;37.0.0") == 2
     assert "build-tools/37.0.0/aapt" in workflow
     assert "build-tools/37.0.0/apksigner" in workflow
 
 
-def test_dependabot_holds_updates_that_break_supported_android_floor():
+def test_dependabot_allows_workmanager_matching_api24_minimum():
     config = (ROOT / ".github/dependabot.yml").read_text(encoding="utf-8")
     assert 'dependency-name: "com.android.application"' in config
     assert 'versions: [">=9.5.0"]' in config
-    assert 'dependency-name: "androidx.work:work-runtime"' in config
-    assert 'versions: [">=2.12.0"]' in config
+    assert 'dependency-name: "androidx.work:work-runtime"' not in config
+    app_gradle = (ROOT / "app/build.gradle.kts").read_text(encoding="utf-8")
+    assert "androidx.work:work-runtime:2.12.0" in app_gradle
 
 
 def test_python_analyzer_uses_python_module_entrypoint_and_pytest_pythonpath():
@@ -139,3 +143,14 @@ def test_python_analyzer_uses_python_module_entrypoint_and_pytest_pythonpath():
     config = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     assert not analyzer.startswith("#!")
     assert 'pythonpath = ["tools"]' in config
+
+
+def test_minimum_sdk_matches_material3_workmanager_and_native_build():
+    app_gradle = (ROOT / "app/build.gradle.kts").read_text(encoding="utf-8")
+    workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    rust = (ROOT / "rust/src/lib.rs").read_text(encoding="utf-8")
+    assert "minSdk = 24" in app_gradle
+    assert "androidx.work:work-runtime:2.12.0" in app_gradle
+    assert workflow.count("--platform 24") == 2
+    assert "trim_end_matches(['.', ',', ';', ')', ']', '}'])" in rust
+    assert "tools:overrideLibrary" not in (ROOT / "app/src/main/AndroidManifest.xml").read_text(encoding="utf-8")
