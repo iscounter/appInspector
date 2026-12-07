@@ -1,6 +1,6 @@
 # Future dynamic sandbox extension (design only)
 
-SafeAPK Inspector 2.3.1 performs static APK analysis on the phone. It does **not** execute APKs in a sandbox, capture live packets, inspect app memory or prove what data an app actually uploads. The design below describes a separate lab component; it is not implemented in this Android app.
+SafeAPK Inspector 2.3.2 performs static APK analysis on the phone. It does **not** execute APKs in a sandbox, capture live packets, inspect app memory or prove what data an app actually uploads. The design below describes a separate lab component; it is not implemented in this Android app.
 
 ## Separate analysis service
 

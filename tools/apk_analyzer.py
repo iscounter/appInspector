@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Offline defensive APK static analyzer. Never installs, launches, or network-connects to samples."""
 from __future__ import annotations
 
@@ -7,8 +6,8 @@ import hashlib
 import json
 import re
 import sys
-import zipfile
 import xml.etree.ElementTree as ET
+import zipfile
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -146,7 +145,7 @@ def parse_manifest_with_androguard(path: Path) -> dict[str, Any]:
     """Decode Android binary XML when optional Androguard is installed."""
     try:
         from androguard.core.apk import APK  # type: ignore
-    except Exception:
+    except ImportError:
         return {"available": False, "reason": "Install requirements.txt to decode binary AndroidManifest.xml."}
 
     try:
@@ -176,7 +175,7 @@ def parse_manifest_with_androguard(path: Path) -> dict[str, Any]:
             "permissions": sorted(set(permissions or apk_obj.get_permissions() or [])),
             "components": components,
         }
-    except Exception as exc:  # Continue string scanning if manifest decoding fails.
+    except Exception as exc:  # noqa: BLE001 - untrusted APK parser boundary; keep fallback string scan available.
         return {"available": False, "reason": f"Manifest decoder error: {type(exc).__name__}: {exc}"}
 
 
@@ -412,7 +411,7 @@ def analyze_apk(path: Path, max_uncompressed_mb: int = 512, max_entry_mb: int = 
     overall = max((item.severity for item in findings), key=lambda severity: ranks.get(severity, 0), default="NONE")
     report = {
         "tool": "SafeAPK Inspector",
-        "version": "2.3.1",
+        "version": "2.3.2",
         "file": path.name,
         "file_size": path.stat().st_size,
         "sha256": sha256_file(path),
@@ -503,7 +502,7 @@ def main(argv: list[str] | None = None) -> int:
     except ApkScanError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - CLI boundary prevents untrusted files causing raw tracebacks.
         print(f"ERROR: unexpected scan failure: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 3
 

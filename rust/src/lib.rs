@@ -77,9 +77,7 @@ fn mask_url(raw: &str, token_re: &Regex, secret_query_re: &Regex) -> String {
         let token = raw_token.strip_prefix("bot").or(raw_token.strip_prefix("BOT")).unwrap_or(raw_token);
         format!("bot{}:[REDACTED]", token.split(':').next().unwrap_or(""))
     });
-    secret_query_re
-        .replace_all(&token_masked, "$1[REDACTED]")
-        .to_string()
+    secret_query_re.replace_all(&token_masked, "$1[REDACTED]").to_string()
 }
 
 fn relevant_file_label(name: &str) -> Option<&'static str> {
@@ -135,15 +133,49 @@ fn scan_apk(path: &Path) -> ScanReport {
     let firebase_re = Regex::new(r"(?i)(?:[a-z0-9-]+\.)?(?:firebaseio\.com|firebasestorage\.app|appspot\.com|firebaseapp\.com|firebase\.googleapis\.com)").unwrap();
     let upload_re = Regex::new(r"(?i)/(?:upload|uploads|exfil|backup|sync|transfer|collect|media|photos?|files?|sendDocument|sendPhoto|sendVideo)(?:[/?#.]|\b)").unwrap();
     let code_markers = [
-        "DevicePolicyManager", "lockNow", "wipeData", "setDeviceOwner", "BIND_DEVICE_ADMIN",
-        "AccessibilityService", "AccessibilityEvent", "performGlobalAction", "BIND_ACCESSIBILITY_SERVICE",
-        "NotificationListenerService", "BIND_NOTIFICATION_LISTENER_SERVICE", "VpnService", "BIND_VPN_SERVICE",
-        "MediaProjection", "MANAGE_EXTERNAL_STORAGE", "READ_MEDIA_IMAGES", "READ_SMS", "READ_CALL_LOG",
-        "BOOT_COMPLETED", "FirebaseStorage", "FirebaseDatabase", "UploadTask", "putFile(",
-        "uploadBytes", "sendDocument", "sendPhoto", "sendVideo", "OkHttpClient", "HttpURLConnection",
-        "Retrofit", "MultipartBody", "sendMultipart", "ContentResolver", "MediaStore",
-        "getExternalStorageDirectory", "requestInstallPackages", "api.telegram.org", "DexClassLoader",
-        "PathClassLoader", "InMemoryDexClassLoader", "loadDex", "System.loadLibrary", "requestIgnoreBatteryOptimizations",
+        "DevicePolicyManager",
+        "lockNow",
+        "wipeData",
+        "setDeviceOwner",
+        "BIND_DEVICE_ADMIN",
+        "AccessibilityService",
+        "AccessibilityEvent",
+        "performGlobalAction",
+        "BIND_ACCESSIBILITY_SERVICE",
+        "NotificationListenerService",
+        "BIND_NOTIFICATION_LISTENER_SERVICE",
+        "VpnService",
+        "BIND_VPN_SERVICE",
+        "MediaProjection",
+        "MANAGE_EXTERNAL_STORAGE",
+        "READ_MEDIA_IMAGES",
+        "READ_SMS",
+        "READ_CALL_LOG",
+        "BOOT_COMPLETED",
+        "FirebaseStorage",
+        "FirebaseDatabase",
+        "UploadTask",
+        "putFile(",
+        "uploadBytes",
+        "sendDocument",
+        "sendPhoto",
+        "sendVideo",
+        "OkHttpClient",
+        "HttpURLConnection",
+        "Retrofit",
+        "MultipartBody",
+        "sendMultipart",
+        "ContentResolver",
+        "MediaStore",
+        "getExternalStorageDirectory",
+        "requestInstallPackages",
+        "api.telegram.org",
+        "DexClassLoader",
+        "PathClassLoader",
+        "InMemoryDexClassLoader",
+        "loadDex",
+        "System.loadLibrary",
+        "requestIgnoreBatteryOptimizations",
     ];
 
     let mut urls = BTreeSet::new();
@@ -212,11 +244,7 @@ fn scan_apk(path: &Path) -> ScanReport {
             if let Some(id) = capture.get(1) {
                 let raw = id.as_str();
                 let digits = raw.trim_start_matches('-');
-                let masked = if digits.len() <= 6 {
-                    "[REDACTED]".to_string()
-                } else {
-                    format!("{}…{}", &digits[..3], &digits[digits.len()-3..])
-                };
+                let masked = if digits.len() <= 6 { "[REDACTED]".to_string() } else { format!("{}…{}", &digits[..3], &digits[digits.len() - 3..]) };
                 push_unique(&mut telegram_ids, format!("Telegram ID-like value: {masked}"));
             }
         }
@@ -261,11 +289,7 @@ fn json_error(message: &str) -> String {
 /// JNI entry point called by `com.safescan.apkguard.RustScanner.scanApk(path)`.
 #[allow(non_snake_case)]
 #[no_mangle]
-pub extern "system" fn Java_com_safescan_apkguard_RustScanner_scanApk(
-    mut env: JNIEnv<'_>,
-    _class: JClass<'_>,
-    path: JString<'_>,
-) -> jstring {
+pub extern "system" fn Java_com_safescan_apkguard_RustScanner_scanApk(mut env: JNIEnv<'_>, _class: JClass<'_>, path: JString<'_>) -> jstring {
     let path_value: String = match env.get_string(&path) {
         Ok(value) => value.into(),
         Err(_) => return std::ptr::null_mut(),
@@ -292,11 +316,7 @@ mod tests {
     fn masks_secret_values_in_urls_and_tokens() {
         let token_re = Regex::new(r"(?i)(?:bot)?(\d{6,12}:[A-Za-z0-9_-]{25,})").unwrap();
         let query_re = Regex::new(r"(?i)([?&](?:token|api_key|chat_id)=)[^&\s]+").unwrap();
-        let output = mask_url(
-            "https://api.telegram.org/bot123456:ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890/sendDocument?token=private-value",
-            &token_re,
-            &query_re,
-        );
+        let output = mask_url("https://api.telegram.org/bot123456:ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890/sendDocument?token=private-value", &token_re, &query_re);
         assert!(output.contains("bot123456:[REDACTED]"));
         assert!(output.contains("token=[REDACTED]"));
         assert!(!output.contains("ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890"));

@@ -1,14 +1,14 @@
-# SafeAPK Inspector 2.3.1
+# SafeAPK Inspector 2.3.2
 
 SafeAPK Inspector is an Android anti-malware triage app with an offline APK scanner, a Rust native archive-analysis core, and a Python CLI for deeper static analysis. It is defensive software: it never installs or launches samples, uploads device data, or attempts to take control of the phone.
 
 > **Build status:** this archive contains source code and CI build instructions. It is not itself an installable APK. The GitHub Actions workflow builds and verifies the APK, including its Rust JNI libraries. This workspace did not have Android SDK, Gradle, or Rust installed, so a device-install test has not been claimed.
 
-## What is new in 2.3.1
+## What is new in 2.3.2
 
 - Fixed the AGP 9 build configuration to use built-in Kotlin rather than applying the removed/duplicate Android Kotlin plugin.
 - Fixed Rust JNI report output so the native engine reports the URL indicator count correctly.
-- Updated the app version to 2.3.1 (version code 6).
+- Updated the app version to 2.3.2 (version code 7).
 
 - Material 3 Jetpack Compose interface with Home, Apps, Device, and Reports screens.
 - Installed-app inventory scan after a one-time prominent disclosure and consent.
@@ -61,11 +61,11 @@ The Android manifest requests only `android.permission.QUERY_ALL_PACKAGES`. It i
 ## Build requirements
 
 - JDK 17
-- Android Gradle Plugin 9.3.1 (AGP built-in Kotlin; Compose compiler plugin 2.4.21)
-- Android SDK Platform 37
+- Android Gradle Plugin 9.4.1 (AGP built-in Kotlin; Compose compiler plugin 2.5.0)
+- Android SDK Platform 36
 - Android Build Tools 36.0.0
 - Android NDK 28.2.13676358
-- Gradle 9.7.0 (AGP 9.3.1 requires at least 9.5.0; KGP 2.4.21 supports Gradle through 9.7.0)
+- Gradle 9.7.0 (AGP 9.4.1 requires at least 9.6.0; KGP 2.5.0 supports Gradle through 9.8.1)
 - Rust stable toolchain with Android targets
 - `cargo-ndk`
 
@@ -123,6 +123,8 @@ pytest -q
 The Python scanner is independent of the Android app. It scans bounded ZIP entries, does not extract files, and never runs or network-connects to the sample.
 
 ## GitHub Actions CI/CD
+
+See [CI_REMEDIATION.md](CI_REMEDIATION.md) for the latest Actions failure diagnosis and compatibility constraints.
 
 `.github/workflows/ci.yml` runs:
 

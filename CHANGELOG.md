@@ -1,6 +1,12 @@
 # Changelog
 
-## 2.3.1 — Build compatibility, JNI fix and 2.3.0 feature maintenance
+## 2.3.2 — CI repair and compatible Android toolchain
+
+- Fixed Ruff import, noqa, bytes literal and shebang/executable lint failures.
+- Fixed Rust formatting drift and duplicate Telegram ID reporting.
+- Switched CI and compileSdk to Android API 36, matching targetSdk and avoiding the missing API-37 SDK package.
+- Aligned AGP 9.4.1, Kotlin/Compose plugin 2.5.0 and Gradle 9.7.0.
+- Added Dependabot constraints for AGP and WorkManager compatibility.
 
 - Replaced the legacy View layout with a Material 3 Compose dashboard and bottom navigation.
 - Added a consent-first installed-app inventory scan; user apps are scanned by default and system apps are optional.
@@ -10,7 +16,7 @@
 - Kept Kotlin static analysis as a safe fallback when a Rust library is not present in a local/non-CI build.
 - Added readable risk explanations and expandable technical evidence in reports.
 - Added Cargo dependency update monitoring and Rust formatting, test and Clippy jobs in CI.
-- Updated Python analyzer report version to 2.3.1.
+- Updated Python analyzer report version to 2.3.2.
 
 ## 2.2.1 — Dependency and CI maintenance
 

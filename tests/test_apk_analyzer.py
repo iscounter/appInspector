@@ -1,14 +1,12 @@
 from __future__ import annotations
 
 import json
-import sys
 import zipfile
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "tools"))
+from apk_analyzer import analyze_apk, markdown_report
 
-from apk_analyzer import analyze_apk, markdown_report  # noqa: E402
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def make_test_apk(path: Path) -> None:
@@ -22,12 +20,12 @@ def make_test_apk(path: Path) -> None:
       </application>
     </manifest>'''
     fake_dex_strings = (
-        "https://api.telegram.org/bot123456:ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890/sendDocument "
-        "https://example-project-default-rtdb.firebaseio.com/photos/upload "
-        "FirebaseStorage DevicePolicyManager lockNow wipeData AccessibilityService "
-        "chat_id=123456789 "
-        "https://example.org/upload/file "
-    ).encode("utf-8")
+        b"https://api.telegram.org/bot123456:ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890/sendDocument "
+        b"https://example-project-default-rtdb.firebaseio.com/photos/upload "
+        b"FirebaseStorage DevicePolicyManager lockNow wipeData AccessibilityService "
+        b"chat_id=123456789 "
+        b"https://example.org/upload/file "
+    )
     with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as apk:
         apk.writestr("AndroidManifest.xml", manifest)
         apk.writestr("classes.dex", fake_dex_strings)
@@ -44,7 +42,7 @@ def test_scanner_detects_known_static_indicators(tmp_path: Path) -> None:
     report = analyze_apk(apk_path)
 
     assert report["sha256"]
-    assert report["version"] == "2.3.1"
+    assert report["version"] == "2.3.2"
     assert report["manifest"]["package"] == "org.example.test"
     assert "android.permission.READ_MEDIA_IMAGES" in report["manifest"]["permissions"]
     assert any("Telegram bot-token-shaped" in item for item in report["indicators"]["secret_patterns_masked"])

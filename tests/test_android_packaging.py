@@ -1,5 +1,5 @@
-from pathlib import Path
 import xml.etree.ElementTree as ET
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 ANDROID_NS = "{http://schemas.android.com/apk/res/android}"
@@ -85,8 +85,11 @@ def test_agp9_uses_builtin_kotlin_without_duplicate_android_plugin():
     assert 'id("org.jetbrains.kotlin.android")' not in app_gradle
     assert 'id("org.jetbrains.kotlin.plugin.compose")' in root_gradle
     assert 'id("org.jetbrains.kotlin.plugin.compose")' in app_gradle
-    assert 'versionName = "2.3.1"' in app_gradle
-    assert 'versionCode = 6' in app_gradle
+    assert 'versionName = "2.3.2"' in app_gradle
+    assert 'versionCode = 7' in app_gradle
+    assert 'compileSdk = 36' in app_gradle
+    assert 'version "9.4.1"' in root_gradle
+    assert 'version "2.5.0"' in root_gradle
 
 
 def test_rust_jni_summary_reports_url_count_not_a_missing_key():
@@ -100,3 +103,25 @@ def test_rust_jni_entrypoint_is_exported_with_expected_java_name():
     assert "#[allow(non_snake_case)]" in rust
     assert "Java_com_safescan_apkguard_RustScanner_scanApk" in rust
     assert "catch_unwind" in rust
+
+
+def test_ci_installs_the_same_stable_android_platform_as_compile_sdk():
+    workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    assert "platforms;android-36" in workflow
+    assert "platforms;android-37" not in workflow
+    assert "build-tools;36.0.0" in workflow
+
+
+def test_dependabot_holds_updates_that_break_supported_android_floor():
+    config = (ROOT / ".github/dependabot.yml").read_text(encoding="utf-8")
+    assert 'dependency-name: "com.android.application"' in config
+    assert 'versions: [">=9.5.0"]' in config
+    assert 'dependency-name: "androidx.work:work-runtime"' in config
+    assert 'versions: [">=2.12.0"]' in config
+
+
+def test_python_analyzer_uses_python_module_entrypoint_and_pytest_pythonpath():
+    analyzer = (ROOT / "tools/apk_analyzer.py").read_text(encoding="utf-8")
+    config = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    assert not analyzer.startswith("#!")
+    assert 'pythonpath = ["tools"]' in config

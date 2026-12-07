@@ -1,16 +1,30 @@
-SafeAPK Inspector 2.3.1 — build status
+SafeAPK Inspector 2.3.2 — CI remediation
 
-Source package: ready; includes Android app, Rust JNI scanner, Python CLI, docs, Dependabot and GitHub Actions.
-Modern Android UI: Material 3 Compose dashboard with Home, Apps, Device and Reports tabs, risk explanations and expandable technical evidence.
-Installed-app scan: one-time prominent disclosure and consent; scans user apps on launch by default, with optional system-app scanning.
-Post-install monitoring: PACKAGE_ADDED and PACKAGE_REPLACED events queue a WorkManager static scan after installation; this does not block installation or app launch.
-Rust engine: bounded offline APK archive scanner exposed over JNI; CI cross-compiles arm64-v8a, armeabi-v7a and x86_64. Kotlin static analyzer remains the fallback if the native library is missing.
-Python tests: 19 passed in this workspace.
-XML resources and project YAML: parsed successfully.
-Ruff: unavailable locally; CI installs the pinned Ruff version and runs lint.
-Rust tests/Clippy/format: not run locally because Rust/Cargo are not installed; CI performs these checks.
-Android APK build/device installation: not run locally because Android SDK/Gradle/NDK are not installed. The GitHub Actions build must pass before installing the debug APK.
+Reported Actions failure: run 47690956794.
 
-Build configuration: AGP 9.3.1 uses built-in Kotlin; the Compose compiler plugin selects Kotlin 2.4.21. Gradle 9.7.0 is within the published Kotlin compatibility range.
+Source fixes:
+- Ruff I001: imports sorted in Python analyzer/tests.
+- Ruff RUF100: removed obsolete E402 noqa; pytest pythonpath now includes tools/.
+- Ruff UP012: static fixture changed to bytes literals.
+- Ruff EXE001: removed shebang from the Python module; invoke through `python`.
+- Ruff BLE001: optional import narrowed to ImportError; intentional parser/CLI catch-all boundaries documented with rule-specific suppression.
+- Rustfmt diffs shown in the supplied log applied; duplicate Telegram-ID finding insertion removed.
+- Android compileSdk changed from 37 to 36; CI installs platforms;android-36 to match targetSdk 36.
+- Android toolchain aligned: AGP 9.4.1, Compose/Kotlin plugin 2.5.0, Gradle 9.7.0, Build Tools 36.0.0 and NDK 28.2.13676358.
+- Dependabot now holds AGP >=9.5.0 and WorkManager >=2.12.0 until compatibility conditions are met.
+- App version: 2.3.2 (version code 7); Compose BOM 2026.12.00.
 
-Important limits: the app statically scans APK files and metadata only. Android app sandboxing prevents it from reading other apps' private databases/private app data. Static indicators do not prove that data was transmitted. The app does not launch samples or monitor live network traffic. Package-added scans occur after installation and do not block the app from opening. QUERY_ALL_PACKAGES is restricted on Google Play and requires a valid core antivirus/security use case declaration.
+Local verification:
+- `pytest -q`: 22 passed (using the preinstalled pytest 9.0.2; pytest 9.2.0 could not be downloaded in this offline environment).
+- `python -m compileall -q tools tests`: passed.
+- GitHub Actions and Dependabot YAML: parsed successfully.
+- Android XML resources: parsed successfully.
+- compileSdk / SDK package parity: API 36 / platforms;android-36.
+
+Still requires GitHub Actions confirmation:
+- Ruff 0.17.6 exact lint run (the binary is unavailable locally and package downloads are blocked).
+- Cargo fmt, Rust tests and Clippy (Cargo toolchain unavailable locally).
+- Android Rust JNI cross-compilation and Gradle APK build (Android SDK/NDK/Gradle unavailable locally).
+- Physical-device installation test.
+
+The ZIP is source code, not an installable APK. A fresh successful Actions run is required before downloading an APK artifact.
