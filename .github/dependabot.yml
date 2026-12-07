@@ -29,8 +29,6 @@ updates:
     ignore:
       - dependency-name: "com.android.application"
         versions: [">=9.5.0"]
-      - dependency-name: "androidx.work:work-runtime"
-        versions: [">=2.12.0"]
     groups:
       android-toolchain-minor-and-patch:
         patterns:
