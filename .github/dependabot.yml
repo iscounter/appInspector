@@ -24,6 +24,13 @@ updates:
       time: "09:00"
       timezone: Asia/Dhaka
     open-pull-requests-limit: 10
+    # Keep AGP/Kotlin upgrades within the officially supported compatibility matrix.
+    # AGP 9.5.x is not yet in the supported range for the Compose/Kotlin toolchain used here.
+    ignore:
+      - dependency-name: "com.android.application"
+        versions: [">=9.5.0"]
+      - dependency-name: "androidx.work:work-runtime"
+        versions: [">=2.12.0"]
     groups:
       android-toolchain-minor-and-patch:
         patterns:
@@ -32,7 +39,6 @@ updates:
         update-types:
           - minor
           - patch
-
   - package-ecosystem: pip
     directory: /
     schedule:
