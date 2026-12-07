@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.3.5 — Android 17 QPR2 compile SDK alignment
+
+- Updated `compileSdk` to API 37.2 to satisfy AndroidX AAR metadata requiring API 37.1 or newer.
+- Updated CI SDK installation to the exact `platforms;android-37.2` package and Build Tools 37.0.0.
+- Updated `aapt` and `apksigner` verification paths to Build Tools 37.0.0.
+- Kept `targetSdk` at 36 and `minSdk` at 23; compile SDK changes do not opt the app into API 37 target behavior changes.
+- Bumped app version to 2.3.5 (version code 10) and aligned the in-app/offline report version labels.
+- Added regression checks for compile SDK minor version, CI SDK package and Build Tools paths.
+
+
 ## 2.3.4 — Rust JNI and CI follow-up
 
 - Applied the exact `rustfmt` layout reported by Actions for `mask_secret` and the JNI JSON serialization branch.

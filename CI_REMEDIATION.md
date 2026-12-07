@@ -1,4 +1,4 @@
-# GitHub Actions failure remediation — 2.3.2
+# Historical GitHub Actions failure remediation — 2.3.2 (superseded)
 
 This note maps the failure messages from Actions run `47690956794` to the source changes in this revision.
 
@@ -22,9 +22,9 @@ This note maps the failure messages from Actions run `47690956794` to the source
 - Removed a duplicate insertion of the same masked Telegram ID finding.
 - CI still runs `cargo fmt --check`, `cargo test`, and `cargo clippy -D warnings`.
 
-## Android build
+## Android build (historical; superseded by v2.3.5)
 
-The module declared `compileSdk = 37` and CI attempted to install `platforms;android-37`, but `sdkmanager` on the runner reported that package was not found. The app targets API 36 and does not use API-37-only compile APIs, so both the module and CI now use the stable API-36 SDK package (`platforms;android-36`), with Build Tools 36.0.0 and NDK 28.2.13676358.
+This earlier revision temporarily moved back to API 36 because it used the invalid package name `platforms;android-37`. Android API 37 uses minor-qualified packages (for example `platforms;android-37.2`). The current dependency set requires API 37.1+, so v2.3.5 now compiles against API 37.2 and installs the exact `platforms;android-37.2` package. See [CI_REMEDIATION_2.3.5.md](CI_REMEDIATION_2.3.5.md).
 
 The toolchain is aligned to AGP 9.4.1 + Kotlin/Compose plugin 2.5.0 + Gradle 9.7.0. The Kotlin compatibility table lists KGP 2.5.0 as fully supported through AGP 9.4.1 and Gradle 9.8.1; AGP 9.4 requires Gradle 9.6.0 or newer.
 
@@ -32,7 +32,7 @@ The toolchain is aligned to AGP 9.4.1 + Kotlin/Compose plugin 2.5.0 + Gradle 9.7
 
 - **AGP 9.5.3:** held by Dependabot because KGP 2.5.0's fully supported AGP range ends at 9.4.1. Revisit when the official Kotlin compatibility table expands.
 - **WorkManager 2.12.0:** held because it raises `minSdk` from API 23 to API 24, while this app intentionally keeps API 23 support.
-- **Compose BOM 2026.12.00:** adopted in the app dependency declaration; it is compatible with the current Android API 36 build target according to the published BOM guidance.
+- **Compose BOM 2026.12.00:** adopted in the app dependency declaration. Its resolved Compose/AndroidX AAR metadata now requires API 37.1+, addressed by the v2.3.5 compile SDK update.
 - **GitHub Actions minor/patch updates:** continue through Dependabot and are validated by CI.
 
 Dependabot ignore rules affect future proposals; they do not necessarily close already-open PRs. Close/rebase stale open AGP 9.5.3 and WorkManager 2.12.0 PRs after this source revision is pushed.

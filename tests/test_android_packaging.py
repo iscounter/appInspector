@@ -91,9 +91,12 @@ def test_agp9_uses_builtin_kotlin_without_duplicate_android_plugin():
     assert 'id("org.jetbrains.kotlin.android")' not in app_gradle
     assert 'id("org.jetbrains.kotlin.plugin.compose")' in root_gradle
     assert 'id("org.jetbrains.kotlin.plugin.compose")' in app_gradle
-    assert 'versionName = "2.3.4"' in app_gradle
-    assert 'versionCode = 9' in app_gradle
-    assert 'compileSdk = 36' in app_gradle
+    assert 'versionName = "2.3.5"' in app_gradle
+    assert 'versionCode = 10' in app_gradle
+    assert 'compileSdk = 37' in app_gradle
+    assert 'compileSdkMinor = 2' in app_gradle
+    assert 'buildToolsVersion = "37.0.0"' in app_gradle
+    assert 'targetSdk = 36' in app_gradle
     assert 'version "9.4.1"' in root_gradle
     assert 'version "2.5.0"' in root_gradle
 
@@ -116,9 +119,11 @@ def test_rust_jni_entrypoint_is_exported_with_expected_java_name():
 
 def test_ci_installs_the_same_stable_android_platform_as_compile_sdk():
     workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-    assert "platforms;android-36" in workflow
-    assert "platforms;android-37" not in workflow
-    assert "build-tools;36.0.0" in workflow
+    assert workflow.count("platforms;android-37.2") == 2
+    assert "platforms;android-36" not in workflow
+    assert workflow.count("build-tools;37.0.0") == 2
+    assert "build-tools/37.0.0/aapt" in workflow
+    assert "build-tools/37.0.0/apksigner" in workflow
 
 
 def test_dependabot_holds_updates_that_break_supported_android_floor():

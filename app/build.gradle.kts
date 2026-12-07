@@ -5,15 +5,17 @@ plugins {
 
 android {
     namespace = "com.safescan.apkguard"
-    compileSdk = 36
+    compileSdk = 37
+    compileSdkMinor = 2
+    buildToolsVersion = "37.0.0"
     ndkVersion = "28.2.13676358"
 
     defaultConfig {
         applicationId = "com.safescan.apkguard"
         minSdk = 23
         targetSdk = 36
-        versionCode = 9
-        versionName = "2.3.4"
+        versionCode = 10
+        versionName = "2.3.5"
     }
 
     compileOptions {

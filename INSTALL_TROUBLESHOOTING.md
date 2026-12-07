@@ -2,7 +2,7 @@
 
 ## First, make sure you have an APK
 
-- `SafeAPKInspector-v2.3.4-CI-rust-fix-source.zip` is source code, not an installer.
+- `SafeAPKInspector-v2.3.5-source.zip` is source code, not an installer.
 - A GitHub Actions artifact download is also a ZIP. Extract it first.
 - The Android installer must receive `app-debug.apk` (or a signed `.apk` release file), not a ZIP, AAB, folder, or source archive.
 
@@ -10,7 +10,7 @@
 
 - Launcher label: `SafeAPK Inspector`
 - Package name: `com.safescan.apkguard`
-- Version: `2.3.4` (version code 9)
+- Version: `2.3.5` (version code 10)
 - Minimum Android: 6.0 / API 23
 - Launcher icon: green shield with a check mark
 
@@ -26,4 +26,4 @@
 
 The workflow runs `aapt dump badging` and `apksigner verify` after building. It fails if the package name, launcher activity, launcher icon, or APK signature is missing. A successful CI run is the source for the APK artifact; this repository's source ZIP is not itself an installable binary.
 
-For the JNI 0.22 / zip 9 / cargo-ndk CI fixes in v2.3.4, see [CI_REMEDIATION_2.3.4.md](CI_REMEDIATION_2.3.4.md).
+For the API 37.2 compile SDK and AndroidX AAR metadata fix, see [CI_REMEDIATION_2.3.5.md](CI_REMEDIATION_2.3.5.md).
