@@ -2,6 +2,7 @@
 
 ## 2.3.4 — Rust JNI and CI follow-up
 
+- Applied the exact `rustfmt` layout reported by Actions for `mask_secret` and the JNI JSON serialization branch.
 - Fixed Ruff RUF021 by explicitly grouping the Telegram-indicator boolean condition.
 - Migrated the native entry point to the jni 0.22 `EnvUnowned::with_env` API and create Java strings with `JString::new`.
 - Handled the fallible `zip 9` entry-name API without aborting a scan on malformed archive metadata.

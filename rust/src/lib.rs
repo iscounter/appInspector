@@ -66,14 +66,7 @@ fn mask_secret(value: &str) -> String {
         return "[REDACTED]".to_string();
     }
     let head: String = chars.iter().take(5).collect();
-    let tail: String = chars
-        .iter()
-        .rev()
-        .take(3)
-        .collect::<Vec<_>>()
-        .into_iter()
-        .rev()
-        .collect();
+    let tail: String = chars.iter().rev().take(3).collect::<Vec<_>>().into_iter().rev().collect();
     format!("{head}…{tail}")
 }
 
@@ -306,8 +299,7 @@ pub extern "system" fn Java_com_safescan_apkguard_RustScanner_scanApk<'caller>(m
         .with_env(|env| -> jni::errors::Result<JString<'caller>> {
             let path_value = path.try_to_string(env)?;
             let output = match catch_unwind(AssertUnwindSafe(|| scan_apk(Path::new(&path_value)))) {
-                Ok(report) => serde_json::to_string(&report)
-                    .unwrap_or_else(|_| json_error("Could not serialize scan report")),
+                Ok(report) => serde_json::to_string(&report).unwrap_or_else(|_| json_error("Could not serialize scan report")),
                 Err(_) => json_error("Native scanner stopped safely after an internal panic"),
             };
             JString::new(env, output)
