@@ -12,8 +12,8 @@ android {
         applicationId = "com.safescan.apkguard"
         minSdk = 23
         targetSdk = 36
-        versionCode = 7
-        versionName = "2.3.2"
+        versionCode = 9
+        versionName = "2.3.4"
     }
 
     compileOptions {

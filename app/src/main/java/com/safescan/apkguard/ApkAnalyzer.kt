@@ -94,7 +94,7 @@ class ApkAnalyzer(private val packageManager: PackageManager) {
 
         val rustSummary = RustScanner.scanSummary(apk)
         val reportText = buildString {
-            appendLine("SAFEAPK INSPECTOR v2.3.2 — OFFLINE STATIC REPORT")
+            appendLine("SAFEAPK INSPECTOR v2.3.4 — OFFLINE STATIC REPORT")
             appendLine(rustSummary)
             appendLine("APP: $appName")
             appendLine("PACKAGE: $packageName")

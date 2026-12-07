@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.3.4 — Rust JNI and CI follow-up
+
+- Fixed Ruff RUF021 by explicitly grouping the Telegram-indicator boolean condition.
+- Migrated the native entry point to the jni 0.22 `EnvUnowned::with_env` API and create Java strings with `JString::new`.
+- Handled the fallible `zip 9` entry-name API without aborting a scan on malformed archive metadata.
+- Run `cargo ndk` from the `rust/` crate directory so Cargo can resolve `Cargo.toml`; native library checks use paths relative to that working directory.
+- Added regression tests for the JNI and `cargo-ndk` workflow setup.
+- Updated app version to 2.3.4 (version code 9).
+
 ## 2.3.2 — CI repair and compatible Android toolchain
 
 - Fixed Ruff import, noqa, bytes literal and shebang/executable lint failures.

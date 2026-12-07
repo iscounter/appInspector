@@ -390,7 +390,7 @@ def analyze_apk(path: Path, max_uncompressed_mb: int = 512, max_entry_mb: int = 
         findings.append(Finding("REVIEW", "Internet + personal-data permission combination", "Network access and personal-data capability are both declared. This deserves scrutiny but does not demonstrate exfiltration.", sorted(permissions.intersection(personal_permissions))))
         if upload_indicators or any("sendDocument" in marker or "sendPhoto" in marker or "putFile(" in marker for marker in code_indicators):
             findings.append(Finding("HIGH", "Potential personal-data transfer path", "The APK combines network access, personal-data permissions, and upload/transfer-related strings. This is a stronger triage signal, but static strings still do not prove that user data was read or transmitted.", sorted(permissions.intersection(personal_permissions))))
-    if any("api.telegram.org" in url.lower() for url in urls) or secret_indicators and any("Telegram" in item for item in secret_indicators):
+    if any("api.telegram.org" in url.lower() for url in urls) or (secret_indicators and any("Telegram" in item for item in secret_indicators)):
         findings.append(Finding("HIGH", "Telegram bot integration indicator", "Telegram API or bot-token-shaped strings were found. This may be a legitimate integration; determine who controls the bot and what data it receives.", sorted([u for u in urls if "api.telegram.org" in u.lower()] + [s for s in secret_indicators if "Telegram" in s])))
     if secret_indicators:
         findings.append(Finding("HIGH", "Hard-coded token / API-key patterns", "A string matches a common Telegram, Google, AWS, GitHub, Slack, or JWT-like credential pattern. Values are masked. Rotate any genuine exposed secret.", sorted(secret_indicators)))
@@ -411,7 +411,7 @@ def analyze_apk(path: Path, max_uncompressed_mb: int = 512, max_entry_mb: int = 
     overall = max((item.severity for item in findings), key=lambda severity: ranks.get(severity, 0), default="NONE")
     report = {
         "tool": "SafeAPK Inspector",
-        "version": "2.3.2",
+        "version": "2.3.4",
         "file": path.name,
         "file_size": path.stat().st_size,
         "sha256": sha256_file(path),

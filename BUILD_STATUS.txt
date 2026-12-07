@@ -1,30 +1,19 @@
-SafeAPK Inspector 2.3.2 — CI remediation
+SafeAPK Inspector 2.3.4 — CI remediation
 
-Reported Actions failure: run 47690956794.
+Reported Actions run: 47758682519.
 
-Source fixes:
-- Ruff I001: imports sorted in Python analyzer/tests.
-- Ruff RUF100: removed obsolete E402 noqa; pytest pythonpath now includes tools/.
-- Ruff UP012: static fixture changed to bytes literals.
-- Ruff EXE001: removed shebang from the Python module; invoke through `python`.
-- Ruff BLE001: optional import narrowed to ImportError; intentional parser/CLI catch-all boundaries documented with rule-specific suppression.
-- Rustfmt diffs shown in the supplied log applied; duplicate Telegram-ID finding insertion removed.
-- Android compileSdk changed from 37 to 36; CI installs platforms;android-36 to match targetSdk 36.
-- Android toolchain aligned: AGP 9.4.1, Compose/Kotlin plugin 2.5.0, Gradle 9.7.0, Build Tools 36.0.0 and NDK 28.2.13676358.
-- Dependabot now holds AGP >=9.5.0 and WorkManager >=2.12.0 until compatibility conditions are met.
-- App version: 2.3.2 (version code 7); Compose BOM 2026.12.00.
+Source changes in this revision:
+- Ruff RUF021 Telegram condition parenthesized.
+- JNI migrated to jni 0.22 EnvUnowned::with_env; JString::try_to_string and JString::new used inside Env.
+- zip 9 fallible ZipFile::name() handled explicitly.
+- Both cargo-ndk Android build steps run from working-directory rust and write outputs to ../app/src/main/jniLibs.
+- Regression tests added for the JNI migration, ZIP entry handling, Telegram finding and cargo-ndk workflow paths.
+- App version 2.3.4 (version code 9).
 
-Local verification:
-- `pytest -q`: 22 passed (using the preinstalled pytest 9.0.2; pytest 9.2.0 could not be downloaded in this offline environment).
-- `python -m compileall -q tools tests`: passed.
-- GitHub Actions and Dependabot YAML: parsed successfully.
-- Android XML resources: parsed successfully.
-- compileSdk / SDK package parity: API 36 / platforms;android-36.
+Verification status:
+- Python pytest: 22 passed locally; Python compileall, YAML parsing and Android XML parsing passed.
+- Ruff 0.17.6: requires GitHub Actions.
+- cargo fmt/test/clippy and Android cargo-ndk cross-compile: requires GitHub Actions (Cargo is unavailable in this workspace).
+- Android APK build/install: requires GitHub Actions and a device/emulator install test.
 
-Still requires GitHub Actions confirmation:
-- Ruff 0.17.6 exact lint run (the binary is unavailable locally and package downloads are blocked).
-- Cargo fmt, Rust tests and Clippy (Cargo toolchain unavailable locally).
-- Android Rust JNI cross-compilation and Gradle APK build (Android SDK/NDK/Gradle unavailable locally).
-- Physical-device installation test.
-
-The ZIP is source code, not an installable APK. A fresh successful Actions run is required before downloading an APK artifact.
+This archive is source code, not an APK. No successful Rust build or phone installation is claimed until CI and device checks pass.

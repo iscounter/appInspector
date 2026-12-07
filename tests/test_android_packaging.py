@@ -75,7 +75,13 @@ def test_rust_native_engine_is_present_and_privacy_bounded():
     code = rust_source.read_text(encoding="utf-8")
     assert "MAX_ENTRY_BYTES" in code and "MAX_TOTAL_BYTES" in code
     assert "[REDACTED]" in code and "ZipArchive" in code
+    assert "EnvUnowned" in code and ".with_env(" in code
+    assert "path.try_to_string(env)" in code and "JString::new(env, output)" in code
+    assert "entry.name()" in code and "name.into_owned()" in code
     assert "cargo ndk" in workflow and "libsafeapk_rust.so" in workflow
+    assert workflow.count("working-directory: rust") >= 2
+    assert "-o ../app/src/main/jniLibs" in workflow
+    assert "test -s ../app/src/main/jniLibs/arm64-v8a/libsafeapk_rust.so" in workflow
 
 
 def test_agp9_uses_builtin_kotlin_without_duplicate_android_plugin():
@@ -85,8 +91,8 @@ def test_agp9_uses_builtin_kotlin_without_duplicate_android_plugin():
     assert 'id("org.jetbrains.kotlin.android")' not in app_gradle
     assert 'id("org.jetbrains.kotlin.plugin.compose")' in root_gradle
     assert 'id("org.jetbrains.kotlin.plugin.compose")' in app_gradle
-    assert 'versionName = "2.3.2"' in app_gradle
-    assert 'versionCode = 7' in app_gradle
+    assert 'versionName = "2.3.4"' in app_gradle
+    assert 'versionCode = 9' in app_gradle
     assert 'compileSdk = 36' in app_gradle
     assert 'version "9.4.1"' in root_gradle
     assert 'version "2.5.0"' in root_gradle
@@ -102,6 +108,9 @@ def test_rust_jni_entrypoint_is_exported_with_expected_java_name():
     rust = (ROOT / "rust/src/lib.rs").read_text(encoding="utf-8")
     assert "#[allow(non_snake_case)]" in rust
     assert "Java_com_safescan_apkguard_RustScanner_scanApk" in rust
+    assert "EnvUnowned" in rust and ".with_env(" in rust
+    assert "JString::new(env, output)" in rust
+    assert "env.new_string(" not in rust
     assert "catch_unwind" in rust
 
 

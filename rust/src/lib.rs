@@ -2,8 +2,7 @@
 //! It never extracts files, executes code, opens network connections, or emits raw secrets.
 
 use jni::objects::{JClass, JString};
-use jni::sys::jstring;
-use jni::JNIEnv;
+use jni::EnvUnowned;
 use regex::Regex;
 use serde::Serialize;
 use std::collections::BTreeSet;
@@ -67,7 +66,14 @@ fn mask_secret(value: &str) -> String {
         return "[REDACTED]".to_string();
     }
     let head: String = chars.iter().take(5).collect();
-    let tail: String = chars.iter().rev().take(3).collect::<Vec<_>>().into_iter().rev().collect();
+    let tail: String = chars
+        .iter()
+        .rev()
+        .take(3)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect();
     format!("{head}…{tail}")
 }
 
@@ -205,7 +211,13 @@ fn scan_apk(path: &Path) -> ScanReport {
                 continue;
             }
         };
-        let name = entry.name().to_string();
+        let name = match entry.name() {
+            Ok(name) => name.into_owned(),
+            Err(_) => {
+                report.truncated_entries += 1;
+                continue;
+            }
+        };
         if let Some(label) = relevant_file_label(&name) {
             push_unique(&mut relevant, format!("{label}: {name}"));
         }
@@ -289,20 +301,18 @@ fn json_error(message: &str) -> String {
 /// JNI entry point called by `com.safescan.apkguard.RustScanner.scanApk(path)`.
 #[allow(non_snake_case)]
 #[no_mangle]
-pub extern "system" fn Java_com_safescan_apkguard_RustScanner_scanApk(mut env: JNIEnv<'_>, _class: JClass<'_>, path: JString<'_>) -> jstring {
-    let path_value: String = match env.get_string(&path) {
-        Ok(value) => value.into(),
-        Err(_) => return std::ptr::null_mut(),
-    };
-
-    let output = match catch_unwind(AssertUnwindSafe(|| scan_apk(Path::new(&path_value)))) {
-        Ok(report) => serde_json::to_string(&report).unwrap_or_else(|_| json_error("Could not serialize scan report")),
-        Err(_) => json_error("Native scanner stopped safely after an internal panic"),
-    };
-    match env.new_string(output) {
-        Ok(value) => value.into_raw(),
-        Err(_) => std::ptr::null_mut(),
-    }
+pub extern "system" fn Java_com_safescan_apkguard_RustScanner_scanApk<'caller>(mut unowned_env: EnvUnowned<'caller>, _class: JClass<'caller>, path: JString<'caller>) -> JString<'caller> {
+    unowned_env
+        .with_env(|env| -> jni::errors::Result<JString<'caller>> {
+            let path_value = path.try_to_string(env)?;
+            let output = match catch_unwind(AssertUnwindSafe(|| scan_apk(Path::new(&path_value)))) {
+                Ok(report) => serde_json::to_string(&report)
+                    .unwrap_or_else(|_| json_error("Could not serialize scan report")),
+                Err(_) => json_error("Native scanner stopped safely after an internal panic"),
+            };
+            JString::new(env, output)
+        })
+        .resolve::<jni::errors::ThrowRuntimeExAndDefault>()
 }
 
 #[cfg(test)]
