@@ -1,10 +1,18 @@
-# SafeAPK Inspector 2.3.6
+# SafeAPK Inspector 2.4.2
 
 SafeAPK Inspector is an Android anti-malware triage app with an offline APK scanner, a Rust native archive-analysis core, and a Python CLI for deeper static analysis. It is defensive software: it never installs or launches samples, uploads device data, or attempts to take control of the phone.
 
 > **Build status:** this archive contains source code and CI build instructions. It is not itself an installable APK. The GitHub Actions workflow builds and verifies the APK, including its Rust JNI libraries. This workspace did not have Android SDK, Gradle, or Rust installed, so a device-install test has not been claimed.
 
-## What is new in 2.3.6
+## What is new in 2.4.2
+
+- Extracted native Rust findings into the on-screen report (earlier builds discarded the Rust result and repeated the archive pass).
+- Actual DEX string-id parsing is used, with bounded Base64 token extraction inside configuration-like literals and a cautious heuristic for separate Telegram ID key/value constants.
+- URL, host, credential, Telegram ID, Firebase, upload-path and code-marker evidence now includes the archive filename that contained it.
+- Traffic statistics now report which Android transports returned counters and distinguish unavailable counters from a genuine zero-traffic result.
+- Updated scanner cache version and report version so v2.4.0/v2.4.1 cached results are rescanned.
+- Matched the Rust aggregate decompression budget to the Kotlin fallback (220 MiB) to avoid spending longer on the native path than the fallback.
+- Kept Telegram endpoint-only findings at REVIEW; hard-coded bot tokens and combinations with sensitive-data/upload indicators receive stronger severity.
 
 - Fixed Ruff `RUF021`, migrated the Rust JNI bridge to `jni 0.22`, and handled the fallible `zip 9` entry-name API.
 - Run Android `cargo ndk` steps from the `rust/` crate directory and corrected the native-library output paths.
@@ -13,7 +21,7 @@ SafeAPK Inspector is an Android anti-malware triage app with an offline APK scan
 - Fixed the AGP 9 build configuration to use built-in Kotlin rather than applying the removed/duplicate Android Kotlin plugin.
 - Fixed Rust JNI report output so the native engine reports the URL indicator count correctly.
 - Fixed the Rust Clippy `manual_pattern_char_comparison` lint using a char-array pattern.
-- Updated the app version to 2.3.6 (version code 11).
+- Updated the app version to 2.4.2 (version code 14).
 - Updated compile SDK to Android 17 QPR2 / API 37.2 for Compose 2026.12.00 and AndroidX dependencies requiring API 37.1+. The app continues to target API 36.
 - Raised `minSdk` to API 24 (Android 7.0) because Material 3 Ripple 1.5.0 declares API 24 as its minimum. WorkManager is now 2.12.0 and the Rust NDK build targets API 24. Android 6.0 / API 23 is no longer supported.
 
@@ -21,10 +29,13 @@ SafeAPK Inspector is an Android anti-malware triage app with an offline APK scan
 - Installed-app inventory scan after a one-time prominent disclosure and consent.
 - User-installed apps are scanned by default; system apps are optional.
 - Android package-added and package-replaced events queue a local post-install static scan through WorkManager, after the user has consented.
-- Base APK and split APK files are included when Android exposes readable paths.
-- Rust JNI scanner analyzes archive entries, DEX/native/config strings, URLs, Telegram-shaped tokens/IDs, Firebase hosts, upload-like paths, code indicators, and relevant embedded files.
-- Kotlin scanner remains as a fallback if a build does not contain the Rust native library.
-- App inventory and reports stay on-device. There is no `INTERNET`, SMS, contacts, media, camera, microphone, Accessibility, Device Admin, or all-files permission.
+- Base APK and split APK files are included when Android exposes readable paths; unscanned splits are explicitly called out.
+- Rust JNI is now the primary archive scanner; its DEX-string, URL, Telegram, Firebase, upload-path, credential and code-indicator arrays are consumed directly by the Kotlin report. This removes the previous second full archive pass whose counts were displayed but whose findings were discarded.
+- Both Rust and Kotlin fallback scan actual DEX string-id/string-data entries rather than treating the entire DEX binary as plain text. A limited printable Base64 decode pass catches some encoded literals.
+- The installed-app scanner caches reports privately using a fingerprint of each base/split APK path, size and modification time. Unchanged APKs reuse the previous static report; changed APKs are rescanned. The cache is local and may be cleared by Android.
+- New-install/update background checks now include readable split APKs and mark incomplete scans as `UNSCANNED` rather than presenting them as clean.
+- Optional Network activity page uses Android's Usage Access to show historical sent/received byte totals by app UID over the last 24 hours. It does **not** reveal the remote host, Telegram bot, URL or HTTPS content.
+- The app has no `INTERNET`, SMS, contacts, media, camera, microphone, Accessibility, Device Admin, or all-files permission. `PACKAGE_USAGE_STATS` is a special, manually granted Android Usage Access capability and is only used for the traffic totals page.
 - Reports use clear risk labels, plain-language summaries, evidence counts, and explicit limitations.
 
 ## Android app behavior
@@ -35,11 +46,17 @@ On the first launch, the app explains why installed-app visibility is needed and
 
 When Android reports a new package installation or package replacement, a non-exported receiver queues a WorkManager job. The worker inspects that package's APK after installation; it does not block installation or stop the app from opening. The result is stored locally and shown in the app the next time it resumes.
 
-The app also refreshes the full inventory scan each time SafeAPK is opened after consent. Users can start a scan manually at any time.
+The app checks the full inventory each time SafeAPK is opened after consent. For an unchanged APK, it reuses a private cached report rather than re-reading and decompressing the same archive. The cache fingerprint includes APK component paths, sizes and modification times; an install/update or changed artifact invalidates it. Users can start a scan manually at any time.
 
 ### Selected APK inspection
 
 Users can choose an APK from Android's file picker or share an APK from a file manager. The app copies the selected file into private temporary storage, scans it offline, and deletes the temporary copy. It does not install or execute the selected sample.
+
+### Network activity page (opt-in)
+
+The Traffic tab opens Android's Usage Access settings. After the user explicitly allows SafeAPK Inspector, it queries Android's historical per-UID network statistics for mobile, Wi-Fi and Ethernet over the last 24 hours. It batches by transport instead of querying every installed package separately and groups packages that share a UID. The page shows bytes sent (TX) and received (RX), which can help identify apps with unexpectedly high outbound volume.
+
+These counters do not show which hostname or IP received the data, do not attribute bytes to Telegram/Firebase specifically, and do not expose request bodies or HTTPS content. Android may delay or bucket the counters, and some manufacturers expose incomplete statistics. High TX can be normal for video, backup, sync or chat; it is not proof of theft. SafeAPK does not include a VPN service or TLS interception in this version.
 
 ### Device-safety page
 
@@ -57,11 +74,11 @@ SafeAPK cannot silently stop all apps, revoke another app's Device Admin privile
 - **Code markers:** device lock/wipe APIs, Accessibility APIs, data access APIs, network upload libraries, dynamic DEX loading, boot receivers and related strings.
 - **Archive inventory:** DEX, XML, JSON/config, native `.so`, databases, nested APKs and other relevant entries.
 
-Static indicators are heuristics. A Firebase host, upload URL, camera permission, or Device Admin declaration is not proof of abuse. Encrypted strings, reflection, obfuscation, native code and remotely downloaded payloads can hide behavior. Static scanning cannot prove whether personal data was actually transmitted.
+Static indicators are heuristics. A Firebase host, upload URL, camera permission, or Device Admin declaration is not proof of abuse. Encrypted strings, reflection, obfuscation, native code and remotely downloaded payloads can hide behavior. Static scanning cannot prove whether personal data was actually transmitted. The scanner is bounded: it limits archive entries and uncompressed bytes, and lists truncation in the report. Nested APKs are inventoried as embedded packages but are not recursively unpacked in this version.
 
 ## Privacy and permissions
 
-The Android manifest requests only `android.permission.QUERY_ALL_PACKAGES`. It is used for the app's core antivirus/security function: discovering installed applications so their APKs can be inspected. A first-run disclosure explains that package names, package metadata and APK contents are processed locally. The app has no Internet permission and does not send inventory or reports to a server or Telegram bot.
+The Android manifest requests `android.permission.QUERY_ALL_PACKAGES` for the core antivirus/security function: discovering installed applications so their APKs can be inspected. It also declares the protected `android.permission.PACKAGE_USAGE_STATS` capability. The latter is not silently granted; users must open Android's Usage Access settings and explicitly allow SafeAPK Inspector before the Traffic page can read historical UID byte totals. The app does not request the `INTERNET` permission and does not send inventory or reports to a server or Telegram bot.
 
 `QUERY_ALL_PACKAGES` is a restricted permission on Google Play. Antivirus/security apps can be eligible when broad visibility is core functionality, but a Play publication requires an accurate Permissions Declaration Form and compliance with the User Data and prominent-disclosure rules. Review the policy before publishing.
 
@@ -133,7 +150,7 @@ The Python scanner is independent of the Android app. It scans bounded ZIP entri
 
 ## GitHub Actions CI/CD
 
-See [CI_REMEDIATION_2.3.6.md](CI_REMEDIATION_2.3.6.md) for the API 37.2 / AAR metadata build fix. Previous JNI, Rust ZIP API, Ruff and formatting fixes are documented in [CI_REMEDIATION_2.3.4.md](CI_REMEDIATION_2.3.4.md).
+See [CI_REMEDIATION_2.4.2.md](CI_REMEDIATION_2.4.2.md) for the API 37.2 / AAR metadata build fix. Previous JNI, Rust ZIP API, Ruff and formatting fixes are documented in [CI_REMEDIATION_2.3.4.md](CI_REMEDIATION_2.3.4.md).
 
 `.github/workflows/ci.yml` runs:
 

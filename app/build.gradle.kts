@@ -14,8 +14,8 @@ android {
         applicationId = "com.safescan.apkguard"
         minSdk = 24
         targetSdk = 36
-        versionCode = 11
-        versionName = "2.3.6"
+        versionCode = 14
+        versionName = "2.4.2"
     }
 
     compileOptions {
@@ -85,4 +85,5 @@ dependencies {
 
     debugImplementation("androidx.compose.ui:ui-tooling")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
+    testImplementation("junit:junit:4.13.2")
 }

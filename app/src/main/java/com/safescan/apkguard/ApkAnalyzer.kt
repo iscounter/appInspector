@@ -3,6 +3,8 @@ package com.safescan.apkguard
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.os.Build
+import android.util.Base64
+import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.security.MessageDigest
@@ -25,6 +27,8 @@ class ApkAnalyzer(private val packageManager: PackageManager) {
     )
 
     private val urlRegex = Regex("""(?i)(?:https?|wss?)://[^\s"'<>]{3,512}""")
+    private val knownHostRegex = Regex("""(?i)\b(?:api\.telegram\.org|telegram\.org|t\.me|telegram\.me|[a-z0-9-]+\.firebaseio\.com|[a-z0-9-]+\.firebasedatabase\.app|[a-z0-9-]+\.firebasestorage\.app|firebasestorage\.googleapis\.com|[a-z0-9-]+\.appspot\.com|[a-z0-9-]+\.firebaseapp\.com|firebaseinstallations\.googleapis\.com|firestore\.googleapis\.com)\b(?:/[^\s\'"<>]{0,256})?""")
+    private val base64CandidateRegex = Regex("[A-Za-z0-9_+/-]{20,8192}={0,2}")
     private val telegramTokenRegex = Regex("(?i)(?:bot)?(\\d{6,12}:[A-Za-z0-9_-]{25,})")
     private val googleApiKeyRegex = Regex("\\bAIza[0-9A-Za-z_-]{35}\\b")
     private val awsKeyRegex = Regex("\\bAKIA[0-9A-Z]{16}\\b")
@@ -92,10 +96,9 @@ class ApkAnalyzer(private val packageManager: PackageManager) {
         val fileLines = content.suspiciousFiles.distinct().take(100).map { "• $it" }
         val inventoryLines = content.fileInventory.take(100).map { "• $it" }
 
-        val rustSummary = RustScanner.scanSummary(apk)
         val reportText = buildString {
-            appendLine("SAFEAPK INSPECTOR v2.3.6 — OFFLINE STATIC REPORT")
-            appendLine(rustSummary)
+            appendLine("SAFEAPK INSPECTOR v2.4.2 — STATIC APK REPORT")
+            appendLine("ANALYSIS ENGINE: ${content.engine}")
             appendLine("APP: $appName")
             appendLine("PACKAGE: $packageName")
             appendLine("VERSION: ${info.versionName}")
@@ -228,6 +231,7 @@ class ApkAnalyzer(private val packageManager: PackageManager) {
     }
 
     private data class ContentScan(
+        val engine: String,
         val fileCount: Int,
         val scannedBytes: Long,
         val truncatedEntries: Int,
@@ -243,6 +247,77 @@ class ApkAnalyzer(private val packageManager: PackageManager) {
     )
 
     private fun scanArchiveContents(apk: File, findings: MutableList<Finding>): ContentScan {
+        val nativeReport = RustScanner.scanDetailed(apk)
+        val content = nativeReport?.let(::contentScanFromRust) ?: scanArchiveContentsKotlin(apk)
+        addContentFindings(content, findings)
+        return content
+    }
+
+    private fun contentScanFromRust(json: JSONObject): ContentScan {
+        fun strings(key: String): List<String> {
+            val array = json.optJSONArray(key) ?: return emptyList()
+            return buildList(array.length()) {
+                for (index in 0 until array.length()) {
+                    val value = array.optString(index, "")
+                    if (value.isNotBlank()) add(value)
+                }
+            }
+        }
+        return ContentScan(
+            engine = json.optString("engine", "Rust native DEX-aware scanner"),
+            fileCount = json.optInt("archive_entries"),
+            scannedBytes = json.optLong("scanned_bytes"),
+            truncatedEntries = json.optInt("truncated_entries"),
+            fileInventory = strings("file_inventory"),
+            suspiciousFiles = strings("relevant_files"),
+            urls = strings("urls"),
+            secretIndicators = strings("secret_patterns_masked"),
+            telegramIdHits = strings("telegram_ids_masked"),
+            codeIndicators = strings("code_indicators"),
+            firebaseHits = strings("firebase_hosts"),
+            uploadHits = strings("upload_paths"),
+            ipv4Hits = strings("ipv4_strings")
+        )
+    }
+
+    private fun addContentFindings(content: ContentScan, findings: MutableList<Finding>) {
+        if (content.secretIndicators.isNotEmpty()) findings += Finding(
+            "HIGH", "Hard-coded token / API-key pattern",
+            "A string resembles a Telegram bot token or common cloud API key. Values are masked in the report. A pattern match can be a placeholder or test value; verify carefully and rotate any exposed real credential."
+        )
+        if (content.firebaseHits.isNotEmpty()) findings += Finding(
+            "REVIEW", "Firebase endpoint indicators",
+            "Firebase host/configuration strings were found. Firebase is widely used by legitimate apps; inspect security rules, access patterns, and whether personal data is being written."
+        )
+        if (content.uploadHits.isNotEmpty()) findings += Finding(
+            "REVIEW", "Upload / sync / collection path indicators",
+            "Strings resembling upload, backup, transfer, or collection paths were found. This does not prove that files are sent; correlate with runtime network observation in a disposable lab."
+        )
+        if (content.urls.isNotEmpty()) findings += Finding(
+            "INFO", "Embedded network URLs found",
+            "The APK contains URL/host strings. Review the listed hosts and determine whether each is expected. Strings alone do not show that a connection occurred."
+        )
+        if (content.urls.any { it.contains("api.telegram.org", true) || it.contains("t.me", true) || it.contains("telegram.me", true) }) {
+            findings += Finding(
+                "REVIEW", "Telegram endpoint indicator",
+                "A Telegram API or Telegram domain string was found in the APK. This may be a legitimate bot integration; inspect nearby code and runtime behavior."
+            )
+        }
+        if (content.codeIndicators.any { it.contains("DevicePolicyManager", true) || it.contains("lockNow", true) || it.contains("wipeData", true) }) {
+            findings += Finding(
+                "HIGH", "Device lock / wipe API indicators",
+                "Strings reference Android device-policy lock or wipe APIs. This may be library or dead code; it is not proof the app can or did lock/wipe this device."
+            )
+        }
+        if (content.codeIndicators.any { it.contains("Accessibility", true) || it.contains("BIND_ACCESSIBILITY", true) }) {
+            findings += Finding(
+                "REVIEW", "Accessibility API indicators in APK content",
+                "Accessibility-related class or component strings were found. Check manifest/service metadata to determine whether the service is declared and whether the user enabled it."
+            )
+        }
+    }
+
+    private fun scanArchiveContentsKotlin(apk: File): ContentScan {
         val inventory = mutableListOf<String>()
         val suspiciousFiles = mutableListOf<String>()
         val urls = linkedSetOf<String>()
@@ -255,15 +330,16 @@ class ApkAnalyzer(private val packageManager: PackageManager) {
         var count = 0
         var scanned = 0L
         var truncated = 0
+        var decodedBase64Total = 0
 
         val codeMarkers = listOf(
             "DevicePolicyManager", "lockNow", "wipeData", "setDeviceOwner", "BIND_DEVICE_ADMIN",
             "AccessibilityService", "AccessibilityEvent", "performGlobalAction", "BIND_ACCESSIBILITY_SERVICE",
             "MediaProjection", "MANAGE_EXTERNAL_STORAGE", "READ_MEDIA_IMAGES", "READ_SMS", "READ_CALL_LOG",
-            "BOOT_COMPLETED", "FirebaseStorage", "FirebaseDatabase", "UploadTask", "putFile(",
+            "BOOT_COMPLETED", "FirebaseStorage", "FirebaseDatabase", "UploadTask", "StorageReference", "getDownloadUrl", "putFile(",
             "OkHttpClient", "HttpURLConnection", "Retrofit", "MultipartBody", "sendMultipart",
             "getExternalStorageDirectory", "getExternalFilesDir", "requestInstallPackages", "Telegram", "api.telegram.org",
-            "MediaStore", "sendDocument", "sendPhoto", "sendVideo", "uploadBytes", "DexClassLoader",
+            "MediaStore", "sendDocument", "sendPhoto", "sendVideo", "sendMessage", "getUpdates", "TelegramBot", "BotApi", "sendMediaGroup", "uploadBytes", "uploadFile", "FileUpload", "DexClassLoader",
             "PathClassLoader", "InMemoryDexClassLoader", "loadDex", "Runtime.getRuntime",
             "getContentResolver", "FileInputStream", "FileOutputStream", "NotificationListenerService",
             "BIND_NOTIFICATION_LISTENER_SERVICE", "VpnService", "BIND_VPN_SERVICE"
@@ -318,66 +394,70 @@ class ApkAnalyzer(private val packageManager: PackageManager) {
                 }
                 if (bytes.isEmpty()) continue
 
-                // APK files use ZIP + binary XML + DEX. Latin-1 keeps ASCII string constants
-                // searchable even when the surrounding data is not valid UTF-8.
-                val strings = String(bytes, Charsets.ISO_8859_1)
-                urlRegex.findAll(strings).forEach { match ->
-                    val value = redactUrl(match.value.trimEnd('.', ',', ';', ')', ']', '}'))
-                    if (value.length <= 512 && !value.contains("schemas.android.com", true) && !value.contains("www.w3.org/", true)) urls += value
+                // DEX files have a structured string-id table. Extract real string constants
+                // before matching so binary metadata does not drown out useful evidence.
+                val primaryStrings = if (lower.matches(Regex("classes(\\d+)?\\.dex"))) {
+                    DexStringExtractor.extract(bytes).ifEmpty { listOf(String(bytes, Charsets.ISO_8859_1)) }
+                } else {
+                    listOf(String(bytes, Charsets.ISO_8859_1))
                 }
-                telegramTokenRegex.findAll(strings).forEach { match -> secrets += "Telegram bot-token-shaped value in $name: ${mask(match.groupValues[1])}" }
-                googleApiKeyRegex.findAll(strings).forEach { match -> secrets += "Google API-key-shaped value in $name: ${mask(match.value)}" }
-                awsKeyRegex.findAll(strings).forEach { match -> secrets += "AWS access-key-shaped value in $name: ${mask(match.value)}" }
-                telegramIdRegex.findAll(strings).forEach { match -> telegramIds += "Telegram chat/owner/bot ID-like value in $name: ${maskIdentifier(match.groupValues[1])}" }
-                if (Regex("(?i)\\b(chat[_-]?id|bot[_-]?id|telegram[_-]?token|owner[_-]?id)\\b").containsMatchIn(strings) && telegramIdRegex.findAll(strings).none()) {
-                    telegramIds += "Telegram bot/chat/owner identifier keyword in $name; no simple numeric value extracted"
+                val candidateStrings = ArrayList<String>(primaryStrings.size + 128)
+                candidateStrings.addAll(primaryStrings)
+                var decodedForFile = 0
+                for (candidate in primaryStrings) {
+                    val remaining = minOf(128 - decodedForFile, 512 - decodedBase64Total - decodedForFile)
+                    if (remaining <= 0) break
+                    val decoded = decodeBase64Candidates(candidate, remaining)
+                    candidateStrings.addAll(decoded)
+                    decodedForFile += decoded.size
                 }
-                codeMarkers.forEach { marker ->
-                    if (strings.contains(marker, ignoreCase = true)) code += "$marker in $name"
+                decodedBase64Total += decodedForFile
+
+                // DEX constants may store a Telegram identifier key and numeric
+                // value in different string-id entries of the same classes*.dex.
+                if (lower.matches(Regex("classes(\\d+)?\\.dex")) &&
+                    primaryStrings.any { Regex("(?i)\\b(chat[_-]?id|bot[_-]?id|owner[_-]?id)\\b").containsMatchIn(it) }
+                ) {
+                    primaryStrings.filter { Regex("-?\\d{6,20}").matches(it.trim()) }.take(12).forEach { numeric ->
+                        telegramIds += "Possible Telegram ID-like numeric constant in $name: ${maskIdentifier(numeric.trim())}"
+                    }
                 }
-                if (strings.contains("firebaseio.com", true) || strings.contains("firebasestorage.googleapis.com", true) || strings.contains("firebaseapp.com", true) || strings.contains("firebasedatabase.app", true)) {
-                    firebase += "Firebase endpoint/domain string in $name"
-                }
-                if (Regex("(?i)/(?:upload|uploads|exfil|backup|sync|transfer|collect|media|photos?|files?)(?:[/?#.]|\\b)").containsMatchIn(strings)) {
-                    upload += "Upload/sync/collection-like path string in $name"
-                }
-                ipv4Regex.findAll(strings).forEach { match ->
-                    val octets = match.value.split('.').mapNotNull { it.toIntOrNull() }
-                    if (octets.size == 4 && octets.all { it in 0..255 }) ipv4 += "${match.value} in $name"
+
+                candidateStrings.forEach { strings ->
+                    urlRegex.findAll(strings).forEach { match ->
+                        val value = redactUrl(match.value.trimEnd('.', ',', ';', ')', ']', '}'))
+                        if (value.length <= 512 && !value.contains("schemas.android.com", true) && !value.contains("www.w3.org/", true)) urls += "$value [file: $name]"
+                    }
+                    knownHostRegex.findAll(strings).forEach { match ->
+                        val value = redactUrl(match.value.trimEnd('.', ',', ';', ')', ']', '}'))
+                        if (value.length <= 512) urls += "$value [file: $name]"
+                    }
+                    telegramTokenRegex.findAll(strings).forEach { match -> secrets += "Telegram bot-token-shaped value in $name: ${mask(match.groupValues[1])}" }
+                    googleApiKeyRegex.findAll(strings).forEach { match -> secrets += "Google API-key-shaped value in $name: ${mask(match.value)}" }
+                    awsKeyRegex.findAll(strings).forEach { match -> secrets += "AWS access-key-shaped value in $name: ${mask(match.value)}" }
+                    telegramIdRegex.findAll(strings).forEach { match -> telegramIds += "Telegram chat/owner/bot ID-like value in $name: ${maskIdentifier(match.groupValues[1])}" }
+                    if (Regex("(?i)\\b(chat[_-]?id|bot[_-]?id|telegram[_-]?token|owner[_-]?id)\\b").containsMatchIn(strings) && telegramIdRegex.findAll(strings).none()) {
+                        telegramIds += "Telegram bot/chat/owner identifier keyword in $name; no simple numeric value extracted"
+                    }
+                    codeMarkers.forEach { marker ->
+                        if (strings.contains(marker, ignoreCase = true)) code += "$marker in $name"
+                    }
+                    if (strings.contains("firebaseio.com", true) || strings.contains("firebasestorage.googleapis.com", true) || strings.contains("firebasestorage.app", true) || strings.contains("firebaseapp.com", true) || strings.contains("firebasedatabase.app", true) || strings.contains("appspot.com", true)) {
+                        firebase += "Firebase endpoint/domain string in $name"
+                    }
+                    if (Regex("(?i)/(?:upload|uploads|exfil|backup|sync|transfer|collect|media|photos?|files?|sendDocument|sendPhoto)(?:[/?#.]|\\b)").containsMatchIn(strings)) {
+                        upload += "Upload/sync/collection-like path string in $name"
+                    }
+                    ipv4Regex.findAll(strings).forEach { match ->
+                        val octets = match.value.split('.').mapNotNull { it.toIntOrNull() }
+                        if (octets.size == 4 && octets.all { it in 0..255 }) ipv4 += "${match.value} in $name"
+                    }
                 }
             }
         }
 
-        if (secrets.isNotEmpty()) findings += Finding(
-            "HIGH", "Hard-coded token / API-key pattern",
-            "A string resembles a Telegram bot token or common cloud API key. Values are masked in the report. A pattern match can be a placeholder or test value; verify carefully and rotate any exposed real credential."
-        )
-        if (firebase.isNotEmpty()) findings += Finding(
-            "REVIEW", "Firebase endpoint indicators",
-            "Firebase host/configuration strings were found. Firebase is widely used by legitimate apps; inspect security rules, access patterns, and whether personal data is being written."
-        )
-        if (upload.isNotEmpty()) findings += Finding(
-            "REVIEW", "Upload / sync / collection path indicators",
-            "Strings resembling upload, backup, transfer, or collection paths were found. This does not prove that files are sent; correlate with runtime network observation in a disposable lab."
-        )
-        if (urls.isNotEmpty()) findings += Finding(
-            "INFO", "Embedded network URLs found",
-            "The APK contains URL strings. Review the listed hosts and determine whether each is expected for the app. URLs alone do not show that a connection occurred."
-        )
-        if (code.any { it.contains("DevicePolicyManager") || it.contains("lockNow") || it.contains("wipeData") }) {
-            findings += Finding(
-                "HIGH", "Device lock / wipe API indicators",
-                "Strings reference Android device-policy lock or wipe APIs. This may be a library or dead code; it is not proof the app can or did lock/wipe this device."
-            )
-        }
-        if (code.any { it.contains("Accessibility") || it.contains("BIND_ACCESSIBILITY") }) {
-            findings += Finding(
-                "REVIEW", "Accessibility API indicators in APK content",
-                "Accessibility-related class or component strings were found in the package. Check the manifest and component metadata to determine whether a service is actually declared."
-            )
-        }
-
         return ContentScan(
+            engine = "Kotlin DEX-string fallback (Rust unavailable or scan failed)",
             fileCount = count,
             scannedBytes = scanned,
             truncatedEntries = truncated,
@@ -391,6 +471,23 @@ class ApkAnalyzer(private val packageManager: PackageManager) {
             uploadHits = upload.toList(),
             ipv4Hits = ipv4.toList()
         )
+    }
+
+    private fun decodeBase64Candidates(value: String, maxResults: Int): List<String> =
+        base64CandidateRegex.findAll(value).mapNotNull { decodeBase64Text(it.value) }.take(maxResults).toList()
+
+    private fun decodeBase64Text(value: String): String? {
+        val candidate = value.trim()
+        if (!base64CandidateRegex.matches(candidate) || candidate.length % 4 == 1) return null
+        val flags = Base64.DEFAULT or Base64.URL_SAFE
+        val decoded = runCatching { Base64.decode(candidate, flags) }.getOrNull() ?: return null
+        if (decoded.isEmpty() || decoded.size > 16 * 1024) return null
+        val printable = decoded.count { byte ->
+            val valueByte = byte.toInt() and 0xff
+            valueByte == 9 || valueByte == 10 || valueByte == 13 || valueByte in 0x20..0x7e
+        }
+        if (printable.toDouble() / decoded.size.toDouble() < 0.88) return null
+        return String(decoded, Charsets.ISO_8859_1)
     }
 
     private fun addCorrelationFindings(permissions: Set<String>, content: ContentScan, findings: MutableList<Finding>) {

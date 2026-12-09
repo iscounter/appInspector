@@ -1,6 +1,8 @@
 //! Offline, bounded APK archive scanner exposed to Android through JNI.
 //! It never extracts files, executes code, opens network connections, or emits raw secrets.
 
+use base64::engine::general_purpose::{STANDARD, STANDARD_NO_PAD, URL_SAFE, URL_SAFE_NO_PAD};
+use base64::Engine as _;
 use jni::objects::{JClass, JString};
 use jni::EnvUnowned;
 use regex::Regex;
@@ -14,6 +16,7 @@ use zip::ZipArchive;
 
 const MAX_ENTRIES: usize = 20_000;
 const MAX_ENTRY_BYTES: u64 = 24 * 1024 * 1024;
+const MAX_DEX_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_TOTAL_BYTES: u64 = 220 * 1024 * 1024;
 const MAX_ITEMS_PER_CATEGORY: usize = 160;
 
@@ -31,6 +34,7 @@ struct ScanReport {
     upload_paths: Vec<String>,
     ipv4_strings: Vec<String>,
     relevant_files: Vec<String>,
+    file_inventory: Vec<String>,
     error: Option<String>,
 }
 
@@ -49,6 +53,7 @@ impl ScanReport {
             upload_paths: Vec::new(),
             ipv4_strings: Vec::new(),
             relevant_files: Vec::new(),
+            file_inventory: Vec::new(),
             error: None,
         }
     }
@@ -100,6 +105,153 @@ fn relevant_file_label(name: &str) -> Option<&'static str> {
     }
 }
 
+fn read_u32_le(bytes: &[u8], offset: usize) -> Option<u32> {
+    let slice = bytes.get(offset..offset.checked_add(4)?)?;
+    Some(u32::from_le_bytes([slice[0], slice[1], slice[2], slice[3]]))
+}
+
+fn read_uleb128(bytes: &[u8], start: usize, limit: usize) -> Option<usize> {
+    let mut cursor = start;
+    let mut shift = 0u32;
+    for _ in 0..5 {
+        if cursor >= limit || cursor >= bytes.len() {
+            return None;
+        }
+        let value = bytes[cursor];
+        cursor += 1;
+        if value & 0x80 == 0 {
+            return Some(cursor);
+        }
+        shift += 7;
+        if shift >= 35 {
+            return None;
+        }
+    }
+    None
+}
+
+/// Extracts DEX string constants from string_ids/string_data. It does not load code.
+fn extract_dex_strings(bytes: &[u8]) -> Option<Vec<String>> {
+    if bytes.len() < 0x70 || !bytes.starts_with(b"dex\n") || bytes.get(7) != Some(&0) {
+        return None;
+    }
+    let file_size = read_u32_le(bytes, 32)? as usize;
+    let header_size = read_u32_le(bytes, 36)? as usize;
+    let string_count = read_u32_le(bytes, 56)? as usize;
+    let string_ids_off = read_u32_le(bytes, 60)? as usize;
+    if header_size != 0x70 || file_size > bytes.len() || file_size < 0x70 || string_count > 250_000 {
+        return None;
+    }
+    let table_bytes = string_count.checked_mul(4)?;
+    if string_ids_off < 0x70 || string_ids_off.checked_add(table_bytes)? > file_size {
+        return None;
+    }
+
+    let mut strings = Vec::with_capacity(string_count.min(8192));
+    let mut total_string_bytes = 0usize;
+    for index in 0..string_count {
+        let item_offset = string_ids_off.checked_add(index.checked_mul(4)?)?;
+        let data_offset = read_u32_le(bytes, item_offset)? as usize;
+        if data_offset < 0x70 || data_offset >= file_size {
+            continue;
+        }
+        let mut cursor = match read_uleb128(bytes, data_offset, file_size) {
+            Some(value) => value,
+            None => continue,
+        };
+        let end_limit = cursor.saturating_add(32 * 1024).min(file_size);
+        let start = cursor;
+        while cursor < end_limit && bytes[cursor] != 0 {
+            cursor += 1;
+        }
+        if cursor >= end_limit || bytes[cursor] != 0 {
+            continue;
+        }
+        let length = cursor - start;
+        if length == 0 || total_string_bytes.saturating_add(length) > 24 * 1024 * 1024 {
+            continue;
+        }
+        total_string_bytes += length;
+        // MUTF-8's ASCII subset is identical to UTF-8; lossy decode is sufficient for
+        // IOC patterns (hosts, tokens, paths) while safely handling other characters.
+        let value = String::from_utf8_lossy(&bytes[start..cursor]).into_owned();
+        if !value.trim().is_empty() {
+            strings.push(value);
+        }
+    }
+    Some(strings)
+}
+
+fn is_dex_entry(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower == "classes.dex"
+        || (lower.starts_with("classes") && lower.ends_with(".dex")
+            && lower[7..lower.len() - 4].chars().all(|ch| ch.is_ascii_digit()))
+}
+
+fn decode_base64_candidate(value: &str) -> Option<String> {
+    let candidate = value.trim();
+    if candidate.len() < 20
+        || candidate.len() > 8192
+        || candidate.len() % 4 == 1
+        || !candidate
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"+/=_-".contains(&byte))
+    {
+        return None;
+    }
+    let decoded = STANDARD
+        .decode(candidate)
+        .or_else(|_| URL_SAFE.decode(candidate))
+        .or_else(|_| STANDARD_NO_PAD.decode(candidate))
+        .or_else(|_| URL_SAFE_NO_PAD.decode(candidate))
+        .ok()?;
+    if decoded.is_empty() || decoded.len() > 16 * 1024 {
+        return None;
+    }
+    let printable = decoded
+        .iter()
+        .filter(|byte| matches!(**byte, b'\t' | b'\n' | b'\r' | 0x20..=0x7e))
+        .count();
+    if (printable as f64) / (decoded.len() as f64) < 0.88 {
+        return None;
+    }
+    Some(String::from_utf8_lossy(&decoded).into_owned())
+}
+
+/// Decode bounded Base64 tokens embedded in larger string constants, not just
+/// strings that consist entirely of Base64. This catches simple config wrappers
+/// such as `endpoint=<base64>` while avoiding binary-heavy outputs.
+fn decode_base64_candidates(value: &str) -> Vec<String> {
+    let bytes = value.as_bytes();
+    let mut decoded = Vec::new();
+    let mut cursor = 0usize;
+    while cursor < bytes.len() {
+        while cursor < bytes.len()
+            && !(bytes[cursor].is_ascii_alphanumeric() || b"+/_-".contains(&bytes[cursor]))
+        {
+            cursor += 1;
+        }
+        let start = cursor;
+        while cursor < bytes.len()
+            && (bytes[cursor].is_ascii_alphanumeric() || b"+/_-".contains(&bytes[cursor]))
+        {
+            cursor += 1;
+        }
+        let core_end = cursor;
+        while cursor < bytes.len() && bytes[cursor] == b'=' && cursor - core_end < 2 {
+            cursor += 1;
+        }
+        let length = cursor.saturating_sub(start);
+        if (20..=8192).contains(&length)
+            && let Some(decoded_value) = decode_base64_candidate(&value[start..cursor])
+        {
+            decoded.push(decoded_value);
+        }
+    }
+    decoded
+}
+
 fn scan_apk(path: &Path) -> ScanReport {
     let mut report = ScanReport::empty();
     let file = match File::open(path) {
@@ -118,8 +270,14 @@ fn scan_apk(path: &Path) -> ScanReport {
     };
 
     let url_re = Regex::new(r#"(?i)\b(?:https?|wss?)://[^\s"'<>]{3,512}"#).expect("valid URL regex");
+    let host_re = Regex::new(
+        r#"(?i)\b(?:api\.telegram\.org|telegram\.org|t\.me|telegram\.me|[a-z0-9-]+\.firebaseio\.com|[a-z0-9-]+\.firebasedatabase\.app|[a-z0-9-]+\.firebasestorage\.app|firebasestorage\.googleapis\.com|[a-z0-9-]+\.appspot\.com|[a-z0-9-]+\.firebaseapp\.com|firebaseinstallations\.googleapis\.com|firestore\.googleapis\.com)\b(?:/[^\s"']{0,256})?"#,
+    )
+    .expect("valid host regex");
     let telegram_token_re = Regex::new(r"(?i)(?:bot)?(\d{6,12}:[A-Za-z0-9_-]{25,})").expect("valid token regex");
     let telegram_id_re = Regex::new(r#"(?i)["']?(?:chat[_-]?id|owner[_-]?id|bot[_-]?id)["']?\s*[:=]\s*["']?(-?\d{4,20})"#).expect("valid id regex");
+    let telegram_id_key_re = Regex::new(r"(?i)\b(?:chat[_-]?id|owner[_-]?id|bot[_-]?id)\b").expect("valid ID key regex");
+    let numeric_constant_re = Regex::new(r"^-?\d{4,20}$").expect("valid numeric constant regex");
     let secret_re = Regex::new(r#"(?i)([?&](?:token|access_token|auth|authorization|api_key|apikey|key|secret|password|passwd|signature|sig|bot_token|chat_id|owner_id|bot_id)=)[^&\s"']+"#).expect("valid query regex");
     let key_patterns = [
         ("Google API-key-shaped value", Regex::new(r"\bAIza[0-9A-Za-z_-]{30,}\b").unwrap()),
@@ -154,11 +312,20 @@ fn scan_apk(path: &Path) -> ScanReport {
         "FirebaseStorage",
         "FirebaseDatabase",
         "UploadTask",
+        "StorageReference",
+        "getDownloadUrl",
         "putFile(",
         "uploadBytes",
+        "uploadFile",
+        "FileUpload",
         "sendDocument",
         "sendPhoto",
         "sendVideo",
+        "sendMessage",
+        "getUpdates",
+        "TelegramBot",
+        "BotApi",
+        "sendMediaGroup",
         "OkHttpClient",
         "HttpURLConnection",
         "Retrofit",
@@ -185,8 +352,10 @@ fn scan_apk(path: &Path) -> ScanReport {
     let mut upload = BTreeSet::new();
     let mut ips = BTreeSet::new();
     let mut relevant = BTreeSet::new();
+    let mut inventory = Vec::new();
 
     let count = archive.len().min(MAX_ENTRIES);
+    let mut decoded_base64_total = 0usize;
     report.archive_entries = count;
     if archive.len() > MAX_ENTRIES {
         report.truncated_entries += archive.len() - MAX_ENTRIES;
@@ -211,6 +380,9 @@ fn scan_apk(path: &Path) -> ScanReport {
                 continue;
             }
         };
+        if inventory.len() < 500 {
+            inventory.push(name.clone());
+        }
         if let Some(label) = relevant_file_label(&name) {
             push_unique(&mut relevant, format!("{label}: {name}"));
         }
@@ -220,7 +392,8 @@ fn scan_apk(path: &Path) -> ScanReport {
             continue;
         }
         let remaining = MAX_TOTAL_BYTES.saturating_sub(report.scanned_bytes);
-        let limit = declared_size.min(MAX_ENTRY_BYTES).min(remaining);
+        let entry_cap = if is_dex_entry(&name) { MAX_DEX_BYTES } else { MAX_ENTRY_BYTES };
+        let limit = declared_size.min(entry_cap).min(remaining);
         if limit == 0 {
             report.truncated_entries += 1;
             continue;
@@ -236,42 +409,94 @@ fn scan_apk(path: &Path) -> ScanReport {
             report.truncated_entries += 1;
         }
 
-        // DEX and native binaries often contain useful ASCII/UTF-8 strings among binary bytes.
-        let text = String::from_utf8_lossy(&buffer);
-        for capture in url_re.find_iter(&text) {
-            let raw = capture.as_str().trim_end_matches(['.', ',', ';', ')', ']', '}']);
-            push_unique(&mut urls, mask_url(raw, &telegram_token_re, &secret_re));
+        // Prefer DEX string constants over noisy binary-byte scanning. Other archive
+        // entries are inspected as raw text/ASCII-compatible bytes.
+        let dex_strings = if is_dex_entry(&name) { extract_dex_strings(&buffer) } else { None };
+        let candidates: Vec<String> = match dex_strings.filter(|items| !items.is_empty()) {
+            Some(strings) => strings,
+            None => vec![String::from_utf8_lossy(&buffer).into_owned()],
+        };
+
+        let mut decoded_candidates = Vec::new();
+        for text in &candidates {
+            let remaining = 512usize.saturating_sub(decoded_base64_total + decoded_candidates.len());
+            if remaining == 0 || decoded_candidates.len() >= 128 {
+                break;
+            }
+            decoded_candidates.extend(
+                decode_base64_candidates(text)
+                    .into_iter()
+                    .take(remaining.min(128usize.saturating_sub(decoded_candidates.len()))),
+            );
         }
-        for capture in telegram_token_re.find_iter(&text) {
-            push_unique(&mut secrets, format!("Telegram bot-token-shaped value: {}", mask_secret(capture.as_str())));
-        }
-        for capture in telegram_id_re.captures_iter(&text) {
-            if let Some(id) = capture.get(1) {
-                let raw = id.as_str();
-                let digits = raw.trim_start_matches('-');
-                let masked = if digits.len() <= 6 { "[REDACTED]".to_string() } else { format!("{}…{}", &digits[..3], &digits[digits.len() - 3..]) };
-                push_unique(&mut telegram_ids, format!("Telegram ID-like value: {masked}"));
+        decoded_base64_total = decoded_base64_total.saturating_add(decoded_candidates.len());
+        let has_telegram_id_key = is_dex_entry(&name)
+            && candidates.iter().any(|text| telegram_id_key_re.is_match(text));
+        if has_telegram_id_key {
+            // DEX stores string constants separately. Some apps keep `chat_id` and
+            // the numeric constant in distinct string-id entries, so report a
+            // masked possible ID when both appear in the same DEX file.
+            for candidate in candidates
+                .iter()
+                .filter(|candidate| {
+                    let value = candidate.trim();
+                    numeric_constant_re.is_match(value) && value.trim_start_matches('-').len() >= 6
+                })
+                .take(12)
+            {
+                let digits = candidate.trim().trim_start_matches('-');
+                let masked = if digits.len() <= 6 {
+                    "[REDACTED]".to_string()
+                } else {
+                    format!("{}…{}", &digits[..3], &digits[digits.len() - 3..])
+                };
+                push_unique(
+                    &mut telegram_ids,
+                    format!("Possible Telegram ID-like numeric constant in {name}: {masked}"),
+                );
             }
         }
-        for (label, regex) in &key_patterns {
-            if regex.is_match(&text) {
-                push_unique(&mut secrets, format!("{label}: [REDACTED]"));
+        let scan_candidates = candidates.iter().chain(decoded_candidates.iter());
+        for text in scan_candidates {
+            for capture in url_re.find_iter(text) {
+                let raw = capture.as_str().trim_end_matches(['.', ',', ';', ')', ']', '}']);
+                push_unique(&mut urls, format!("{} [file: {name}]", mask_url(raw, &telegram_token_re, &secret_re)));
             }
-        }
-        for capture in firebase_re.find_iter(&text) {
-            push_unique(&mut firebase, capture.as_str().to_ascii_lowercase());
-        }
-        for capture in upload_re.find_iter(&text) {
-            push_unique(&mut upload, capture.as_str().to_string());
-        }
-        for capture in ip_re.find_iter(&text) {
-            push_unique(&mut ips, capture.as_str().to_string());
-        }
-        let lower_text = text.to_ascii_lowercase();
-        for marker in &code_markers {
-            let lower_marker = marker.to_ascii_lowercase();
-            if text.contains(*marker) || lower_text.contains(lower_marker.as_str()) {
-                push_unique(&mut code, (*marker).to_string());
+            for capture in host_re.find_iter(text) {
+                let raw = capture.as_str().trim_end_matches(['.', ',', ';', ')', ']', '}']);
+                push_unique(&mut urls, format!("{} [file: {name}]", mask_url(raw, &telegram_token_re, &secret_re)));
+            }
+            for capture in telegram_token_re.find_iter(text) {
+                push_unique(&mut secrets, format!("Telegram bot-token-shaped value in {name}: {}", mask_secret(capture.as_str())));
+            }
+            for capture in telegram_id_re.captures_iter(text) {
+                if let Some(id) = capture.get(1) {
+                    let raw = id.as_str();
+                    let digits = raw.trim_start_matches('-');
+                    let masked = if digits.len() <= 6 { "[REDACTED]".to_string() } else { format!("{}…{}", &digits[..3], &digits[digits.len() - 3..]) };
+                    push_unique(&mut telegram_ids, format!("Telegram ID-like value in {name}: {masked}"));
+                }
+            }
+            for (label, regex) in &key_patterns {
+                if regex.is_match(text) {
+                    push_unique(&mut secrets, format!("{label} in {name}: [REDACTED]"));
+                }
+            }
+            for capture in firebase_re.find_iter(text) {
+                push_unique(&mut firebase, format!("{} in {name}", capture.as_str().to_ascii_lowercase()));
+            }
+            for capture in upload_re.find_iter(text) {
+                push_unique(&mut upload, format!("{} in {name}", capture.as_str()));
+            }
+            for capture in ip_re.find_iter(text) {
+                push_unique(&mut ips, format!("{} in {name}", capture.as_str()));
+            }
+            let lower_text = text.to_ascii_lowercase();
+            for marker in &code_markers {
+                let lower_marker = marker.to_ascii_lowercase();
+                if text.contains(*marker) || lower_text.contains(lower_marker.as_str()) {
+                    push_unique(&mut code, format!("{marker} in {name}"));
+                }
             }
         }
     }
@@ -284,6 +509,7 @@ fn scan_apk(path: &Path) -> ScanReport {
     report.upload_paths = upload.into_iter().collect();
     report.ipv4_strings = ips.into_iter().collect();
     report.relevant_files = relevant.into_iter().collect();
+    report.file_inventory = inventory;
     report
 }
 
@@ -314,6 +540,81 @@ mod tests {
     use zip::write::SimpleFileOptions;
     use zip::ZipWriter;
 
+    fn dex_with_string(value: &str) -> Vec<u8> {
+        let payload = value.as_bytes();
+        assert!(payload.len() < 128, "test DEX fixture uses a single-byte ULEB128 length");
+        let data_offset = 0x74usize;
+        let file_size = data_offset + 1 + payload.len() + 1;
+        let mut dex = vec![0u8; file_size];
+        dex[..8].copy_from_slice(b"dex\n039\0");
+        dex[32..36].copy_from_slice(&(file_size as u32).to_le_bytes());
+        dex[36..40].copy_from_slice(&(0x70u32).to_le_bytes());
+        dex[56..60].copy_from_slice(&(1u32).to_le_bytes());
+        dex[60..64].copy_from_slice(&(0x70u32).to_le_bytes());
+        dex[0x70..0x74].copy_from_slice(&(data_offset as u32).to_le_bytes());
+        dex[data_offset] = payload.len() as u8;
+        dex[data_offset + 1..data_offset + 1 + payload.len()].copy_from_slice(payload);
+        dex[file_size - 1] = 0;
+        dex
+    }
+
+    fn dex_with_two_strings(first: &str, second: &str) -> Vec<u8> {
+        let values = [first.as_bytes(), second.as_bytes()];
+        assert!(values.iter().all(|value| value.len() < 128));
+        let ids_offset = 0x70usize;
+        let first_data = ids_offset + values.len() * 4;
+        let first_item_len = 1 + values[0].len() + 1;
+        let second_data = first_data + first_item_len;
+        let file_size = second_data + 1 + values[1].len() + 1;
+        let mut dex = vec![0u8; file_size];
+        dex[..8].copy_from_slice(b"dex\n039\0");
+        dex[32..36].copy_from_slice(&(file_size as u32).to_le_bytes());
+        dex[36..40].copy_from_slice(&(0x70u32).to_le_bytes());
+        dex[56..60].copy_from_slice(&(2u32).to_le_bytes());
+        dex[60..64].copy_from_slice(&(ids_offset as u32).to_le_bytes());
+        dex[ids_offset..ids_offset + 4].copy_from_slice(&(first_data as u32).to_le_bytes());
+        dex[ids_offset + 4..ids_offset + 8].copy_from_slice(&(second_data as u32).to_le_bytes());
+        dex[first_data] = values[0].len() as u8;
+        dex[first_data + 1..first_data + 1 + values[0].len()].copy_from_slice(values[0]);
+        dex[first_data + first_item_len - 1] = 0;
+        dex[second_data] = values[1].len() as u8;
+        dex[second_data + 1..second_data + 1 + values[1].len()].copy_from_slice(values[1]);
+        dex[file_size - 1] = 0;
+        dex
+    }
+
+    #[test]
+    fn extracts_real_dex_string_id_table() {
+        let expected = "https://api.telegram.org/bot123456:ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890/sendDocument";
+        let strings = extract_dex_strings(&dex_with_string(expected)).unwrap();
+        assert_eq!(strings, vec![expected.to_string()]);
+    }
+
+    #[test]
+    fn decodes_base64_endpoint_string() {
+        let decoded = decode_base64_candidate("aHR0cHM6Ly9hcGkudGVsZWdyYW0ub3Jn");
+        assert_eq!(decoded.as_deref(), Some("https://api.telegram.org"));
+        let embedded = decode_base64_candidates("endpoint=aHR0cHM6Ly9hcGkudGVsZWdyYW0ub3Jn;mode=upload");
+        assert_eq!(embedded, vec!["https://api.telegram.org".to_string()]);
+    }
+
+    #[test]
+    fn flags_split_telegram_id_key_and_numeric_dex_constant() {
+        let path = std::env::temp_dir().join(format!("safeapk-rust-id-test-{}.apk", std::process::id()));
+        let file = File::create(&path).unwrap();
+        let mut zip = ZipWriter::new(file);
+        let options = SimpleFileOptions::default();
+        // DEX stores string constants separately; exercise a key and ID in
+        // different string-id entries.
+        let dex = dex_with_two_strings("chat_id", "123456789");
+        zip.start_file("classes.dex", options).unwrap();
+        zip.write_all(&dex).unwrap();
+        zip.finish().unwrap();
+        let report = scan_apk(&path);
+        assert!(report.telegram_ids_masked.iter().any(|item| item.contains("123…789")));
+        let _ = std::fs::remove_file(path);
+    }
+
     #[test]
     fn masks_secret_values_in_urls_and_tokens() {
         let token_re = Regex::new(r"(?i)(?:bot)?(\d{6,12}:[A-Za-z0-9_-]{25,})").unwrap();
@@ -332,7 +633,7 @@ mod tests {
         let mut zip = ZipWriter::new(file);
         let options = SimpleFileOptions::default();
         zip.start_file("classes.dex", options).unwrap();
-        zip.write_all(b"https://api.telegram.org/bot123456:ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890/sendDocument DevicePolicyManager lockNow").unwrap();
+        zip.write_all(&dex_with_string("https://api.telegram.org/bot123456:ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890/sendDocument DevicePolicyManager lockNow")).unwrap();
         zip.start_file("assets/settings.json", options).unwrap();
         zip.write_all(br#"{"chat_id":"123456789", "endpoint":"https://example.test/upload?api_key=secret-value"}"#).unwrap();
         zip.finish().unwrap();
@@ -340,7 +641,7 @@ mod tests {
         let report = scan_apk(&path);
         let output = serde_json::to_string(&report).unwrap();
         assert!(!report.secret_patterns_masked.is_empty());
-        assert!(report.code_indicators.iter().any(|item| item == "DevicePolicyManager"));
+        assert!(report.code_indicators.iter().any(|item| item.contains("DevicePolicyManager") && item.contains("classes.dex")));
         assert!(report.urls.iter().any(|item| item.contains("[REDACTED]")));
         assert!(!output.contains("ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890"));
         assert!(!output.contains("secret-value"));

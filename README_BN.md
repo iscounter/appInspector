@@ -1,17 +1,17 @@
-# SafeAPK Inspector 2.3.6 — বাংলা গাইড
+# SafeAPK Inspector 2.4.2 — বাংলা গাইড
 
 SafeAPK Inspector একটি Android anti-malware triage app। এতে Material 3 আধুনিক UI, Rust native archive scanner, installed-app scan এবং Python offline APK analyzer রয়েছে। এটি কোনো APK install বা run করে না, এবং ফোনের তথ্য server বা Telegram-এ পাঠায় না।
 
 > **গুরুত্বপূর্ণ:** এই ZIP-এ source code আছে, installable APK নেই। GitHub Actions Android APK ও Rust JNI library build এবং verify করবে। এই workspace-এ Android SDK, Gradle এবং Rust toolchain না থাকায় physical phone-এ install পরীক্ষা করা হয়নি।
 
-## 2.3.6-তে নতুন পরিবর্তন
+## 2.4.2-তে নতুন পরিবর্তন
 
 - AGP 9 built-in Kotlin ব্যবহার করা হয়েছে; duplicate `kotlin-android` plugin conflict সরানো হয়েছে।
 - Rust JNI রিপোর্টে URL count দেখানোর bug ঠিক করা হয়েছে।
 - Rust Clippy-এর manual character comparison lint ঠিক করা হয়েছে।
 - Material 3 Ripple 1.5.0-এর minimum API 24 হওয়ায় minSdk 24 (Android 7.0) করা হয়েছে; Android 6 / API 23 আর support করে না।
 - WorkManager 2.12.0 এবং Rust native build platform 24-এ align করা হয়েছে।
-- App version 2.3.6, version code 11।
+- App version 2.4.2, version code 14।
 - Compose 2026.12.00-এর AndroidX dependency API 37.1 বা পরের compile SDK চায়, তাই Android API 37.2 compile SDK ব্যবহার করা হয়েছে। targetSdk 36 এবং minSdk 24 অপরিবর্তিত।
 
 - আধুনিক Material 3 UI: Home, Apps, Device, Reports।
@@ -29,6 +29,10 @@ SafeAPK Inspector একটি Android anti-malware triage app। এতে Mate
 
 Android নতুন package install/update হয়েছে বলে জানালে receiver WorkManager-এ scan job queue করবে। এটি install block করে না, app চালানো বন্ধও করে না; install হওয়ার পর APK static scan করে। report ফোনেই থাকবে এবং SafeAPK পরেরবার সামনে এলে দেখাবে। SafeAPK খুললেও সম্মতির পর installed app inventory আবার scan হয়।
 
+## Network activity কী দেখাবে?
+
+Traffic tab-এ Usage Access চালু করলে Android-এর historical per-app UID counters থেকে mobile, Wi-Fi এবং Ethernet-এর গত ২৪ ঘণ্টার sent (TX) ও received (RX) bytes দেখাবে। এটি app বেশি data পাঠাচ্ছে কি না triage করতে সাহায্য করে। কিন্তু কোন domain/IP-তে পাঠিয়েছে, Telegram bot-এ পাঠিয়েছে কি না, বা HTTPS request-এর ভেতরের data কী ছিল—সেটি দেখাতে পারে না। Android counter দেরিতে update হতে পারে বা কিছু ফোনে অসম্পূর্ণ হতে পারে। বেশি TX bytes data theft-এর প্রমাণ নয়। এই version-এ VPN/DNS traffic monitor বা TLS interception নেই।
+
 ## কী কী খুঁজবে?
 
 - SMS, Contacts, Call Log, Camera, Microphone, Location, Media, All Files, Overlay এবং install-package permission declaration।
@@ -38,11 +42,11 @@ Android নতুন package install/update হয়েছে বলে জান�
 - DEX, XML, JSON/config, `.so`, database এবং nested APK।
 - `lockNow`, `wipeData`, Accessibility API, dynamic DEX loading এবং boot persistence-এর মতো code marker।
 
-এসব static indicator—malware-এর চূড়ান্ত প্রমাণ নয়। Firebase বা upload URL বৈধ app-এও থাকতে পারে। Static scan দিয়ে নিশ্চিত হওয়া যায় না যে data সত্যিই upload হয়েছে কি না।
+এসব static indicator—malware-এর চূড়ান্ত প্রমাণ নয়। Firebase বা upload URL বৈধ app-এও থাকতে পারে। Static scan দিয়ে নিশ্চিত হওয়া যায় না যে data সত্যিই upload হয়েছে কি না। Embedded APK filename inventory-তে দেখানো হয়, কিন্তু এই version-এ nested APK recursive unpack করে scan করা হয় না।
 
 ## Privacy এবং Android permission
 
-Android app manifest-এ শুধু `QUERY_ALL_PACKAGES` permission আছে। এই permission antivirus/security app-এর মূল কাজ—installed apps খুঁজে তাদের APK inspect করার—জন্য ব্যবহার করা হয়েছে। প্রথমবার সম্মতির আগে পরিষ্কার করে জানানো হয় যে inventory এবং APK contents শুধু ফোনেই process হবে। অ্যাপের `INTERNET`, SMS, Contacts, Camera, Microphone, Accessibility, Device Admin বা All Files permission নেই।
+Android manifest-এ `QUERY_ALL_PACKAGES` permission installed apps inventory এবং APK inspect করার জন্য ব্যবহৃত হয়। `PACKAGE_USAGE_STATS`-ও declare করা হয়েছে, কিন্তু এটি special Usage Access; user-কে Android Settings থেকে আলাদাভাবে অনুমতি দিতে হয়। এটি শুধু Traffic screen-এ Android-এর historical per-app TX/RX counter পড়ার জন্য। অ্যাপের `INTERNET`, SMS, Contacts, Camera, Microphone, Accessibility, Device Admin বা All Files permission নেই এবং কোনো data server-এ পাঠায় না।
 
 Google Play-তে `QUERY_ALL_PACKAGES` restricted permission। Antivirus/security app যোগ্য হতে পারে, কিন্তু Play Console-এ Permissions Declaration Form এবং user data/disclosure policy মানতে হবে।
 
@@ -85,7 +89,7 @@ APK পাওয়া যাবে `app/build/outputs/apk/debug/app-debug.apk`-এ
 
 Android 37.2 / AAR metadata CI fix-এর জন্য [CI_REMEDIATION_2.3.6.md](CI_REMEDIATION_2.3.6.md) পড়ো।
 
-`Actions` workflow Python tests, Rust formatting/tests/Clippy, Android ABI-র জন্য Rust cross-compile, Android APK build, launcher/icon/permission/native-library/signature verification চালায়। v2.3.4-এ Ruff RUF021, jni 0.22 JNI bridge, zip 9 entry-name API এবং `cargo ndk` working-directory failure সংশোধন করা হয়েছে। v2.3.6-এ API 37.2 compile SDK ও Build Tools 37.0.0 যোগ হয়েছে। Build সফল হলে `safeapk-inspector-debug-apk` artifact download করা যাবে। `v2.3.6`-এর মতো tag push করলে Release তৈরি হবে। স্থায়ী release signing key-এর জন্য README.md-এর GitHub Secrets নির্দেশনা অনুসরণ করো।
+`Actions` workflow Python tests, Rust formatting/tests/Clippy, Android ABI-র জন্য Rust cross-compile, Android APK build, launcher/icon/permission/native-library/signature verification চালায়। v2.3.4-এ Ruff RUF021, jni 0.22 JNI bridge, zip 9 entry-name API এবং `cargo ndk` working-directory failure সংশোধন করা হয়েছে। v2.4.2-এ API 37.2 compile SDK ও Build Tools 37.0.0 যোগ হয়েছে। Build সফল হলে `safeapk-inspector-debug-apk` artifact download করা যাবে। `v2.4.2`-এর মতো tag push করলে Release তৈরি হবে। স্থায়ী release signing key-এর জন্য README.md-এর GitHub Secrets নির্দেশনা অনুসরণ করো।
 
 ## App hardening
 
@@ -106,4 +110,4 @@ Release build-এ R8 code shrinking/obfuscation চালু থাকে, Rust 
 আরও তথ্য: [README.md](README.md), [SECURITY.md](SECURITY.md), [Threat model](docs/THREAT_MODEL.md)।
 
 
-সাম্প্রতিক CI error fix-এর বিস্তারিত: [CI_REMEDIATION_2.3.6.md](CI_REMEDIATION_2.3.6.md)।
+সাম্প্রতিক scanner/report version ও build remediation-এর বিস্তারিত: [CI_REMEDIATION_2.4.2.md](CI_REMEDIATION_2.4.2.md)।

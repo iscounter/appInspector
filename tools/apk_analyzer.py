@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import argparse
+import base64
+import binascii
 import hashlib
 import json
 import re
@@ -18,6 +20,8 @@ ANDROID_PERMISSION = f"{{{ANDROID_NS}}}name"
 ANDROID_COMPONENT_PERMISSION = f"{{{ANDROID_NS}}}permission"
 
 URL_RE = re.compile(r"(?i)\b(?:https?|wss?)://[^\s\"'<>]{3,512}")
+KNOWN_HOST_RE = re.compile(r"(?i)\b(?:api\.telegram\.org|telegram\.org|t\.me|telegram\.me|[a-z0-9-]+\.firebaseio\.com|[a-z0-9-]+\.firebasedatabase\.app|[a-z0-9-]+\.firebasestorage\.app|firebasestorage\.googleapis\.com|[a-z0-9-]+\.appspot\.com|[a-z0-9-]+\.firebaseapp\.com|firebaseinstallations\.googleapis\.com|firestore\.googleapis\.com)\b(?:/[^\s\"'<>]{0,256})?")
+BASE64_TOKEN_RE = re.compile(r"[A-Za-z0-9_+/-]{20,8192}={0,2}")
 # Telegram tokens are commonly embedded in paths like /bot123456:ABC.../sendDocument.
 # Do not require a word boundary before the numeric ID because it follows the word "bot".
 TELEGRAM_TOKEN_RE = re.compile(r"(?i)(?:bot)?(\d{6,12}:[A-Za-z0-9_-]{25,})")
@@ -47,8 +51,9 @@ CODE_MARKERS = (
     "NotificationListenerService", "BIND_NOTIFICATION_LISTENER_SERVICE", "VpnService", "BIND_VPN_SERVICE",
     # Data collection and network upload surfaces.
     "MediaProjection", "MANAGE_EXTERNAL_STORAGE", "READ_MEDIA_IMAGES", "READ_SMS", "READ_CALL_LOG",
-    "BOOT_COMPLETED", "FirebaseStorage", "FirebaseDatabase", "UploadTask", "putFile(",
-    "uploadBytes", "sendDocument", "sendPhoto", "sendVideo", "OkHttpClient", "HttpURLConnection",
+    "BOOT_COMPLETED", "FirebaseStorage", "FirebaseDatabase", "UploadTask", "StorageReference", "getDownloadUrl",
+    "putFile(", "uploadBytes", "uploadFile", "FileUpload", "sendDocument", "sendPhoto", "sendVideo",
+    "sendMessage", "getUpdates", "TelegramBot", "BotApi", "sendMediaGroup", "OkHttpClient", "HttpURLConnection",
     "Retrofit", "MultipartBody", "sendMultipart", "ContentResolver", "MediaStore",
     "getExternalStorageDirectory", "requestInstallPackages", "api.telegram.org",
     # Dynamic code loading / persistence indicators.
@@ -139,6 +144,87 @@ def redact_url(value: str) -> str:
 def safe_decode(data: bytes) -> str:
     # Latin-1 preserves ASCII strings in DEX/native/binary XML blobs for pattern scanning.
     return data.decode("latin-1", errors="ignore")
+
+
+def extract_dex_strings(data: bytes) -> list[str]:
+    """Extract bounded DEX string-id/string-data values without loading code."""
+    if len(data) < 0x70 or not data.startswith(b"dex\n") or data[7:8] != b"\0":
+        return []
+    try:
+        file_size = int.from_bytes(data[32:36], "little")
+        header_size = int.from_bytes(data[36:40], "little")
+        string_count = int.from_bytes(data[56:60], "little")
+        string_ids_offset = int.from_bytes(data[60:64], "little")
+    except (IndexError, ValueError):
+        return []
+    if header_size != 0x70 or file_size < 0x70 or file_size > len(data) or string_count > 250_000:
+        return []
+    table_end = string_ids_offset + string_count * 4
+    if string_count == 0 or string_ids_offset < 0x70 or table_end > file_size:
+        return []
+
+    values: list[str] = []
+    total_string_bytes = 0
+    for index in range(string_count):
+        item_offset = string_ids_offset + index * 4
+        data_offset = int.from_bytes(data[item_offset:item_offset + 4], "little")
+        if data_offset < 0x70 or data_offset >= file_size:
+            continue
+        cursor = data_offset
+        for _ in range(5):
+            if cursor >= file_size:
+                break
+            current = data[cursor]
+            cursor += 1
+            if current & 0x80 == 0:
+                break
+        else:
+            continue
+        end = data.find(b"\0", cursor, min(file_size, cursor + 32 * 1024))
+        if end < 0:
+            continue
+        size = end - cursor
+        if size == 0 or total_string_bytes + size > 24 * 1024 * 1024:
+            continue
+        total_string_bytes += size
+        value = data[cursor:end].decode("latin-1", errors="ignore")
+        if value.strip():
+            values.append(value)
+    return values
+
+
+def decode_base64_candidate(value: str) -> str | None:
+    candidate = value.strip()
+    if not 20 <= len(candidate) <= 8192 or len(candidate) % 4 == 1:
+        return None
+    if not re.fullmatch(r"[A-Za-z0-9_+/=-]+", candidate):
+        return None
+    padded = candidate + "=" * ((4 - len(candidate) % 4) % 4)
+    decoded: bytes | None = None
+    for altchars in (None, b"-_"):
+        try:
+            decoded = base64.b64decode(padded, altchars=altchars, validate=True)
+            break
+        except (ValueError, binascii.Error):
+            continue
+    if not decoded or len(decoded) > 16 * 1024:
+        return None
+    printable = sum(byte in (9, 10, 13) or 0x20 <= byte <= 0x7E for byte in decoded)
+    if printable / len(decoded) < 0.88:
+        return None
+    return decoded.decode("latin-1", errors="ignore")
+
+
+def decode_embedded_base64(value: str, max_results: int = 128) -> list[str]:
+    """Decode bounded Base64 tokens even when wrapped in config/code text."""
+    decoded: list[str] = []
+    for match in BASE64_TOKEN_RE.finditer(value):
+        item = decode_base64_candidate(match.group(0))
+        if item is not None:
+            decoded.append(item)
+            if len(decoded) >= max_results:
+                break
+    return decoded
 
 
 def parse_manifest_with_androguard(path: Path) -> dict[str, Any]:
@@ -263,6 +349,7 @@ def analyze_apk(path: Path, max_uncompressed_mb: int = 512, max_entry_mb: int = 
     ip_indicators: set[str] = set()
     raw_manifest: bytes | None = None
     scanned_bytes = 0
+    decoded_base64_total = 0
     truncated_entries: list[str] = []
 
     try:
@@ -309,48 +396,81 @@ def analyze_apk(path: Path, max_uncompressed_mb: int = 512, max_entry_mb: int = 
                 scanned_bytes += len(data)
                 if not data:
                     continue
-                strings = safe_decode(data)
+                if re.fullmatch(r"classes\d*\.dex", name.lower()):
+                    primary_strings = extract_dex_strings(data) or [safe_decode(data)]
+                else:
+                    primary_strings = [safe_decode(data)]
+                candidates = list(primary_strings)
+                decoded_candidates: list[str] = []
+                for text in primary_strings:
+                    remaining = min(128 - len(decoded_candidates), 512 - decoded_base64_total - len(decoded_candidates))
+                    if remaining <= 0:
+                        break
+                    decoded_candidates.extend(decode_embedded_base64(text, max_results=remaining))
+                decoded_base64_total += len(decoded_candidates)
+                candidates.extend(decoded_candidates)
 
-                for match in URL_RE.finditer(strings):
-                    raw_url = match.group(0).rstrip(".,;:)]}")
-                    if len(raw_url) <= 512 and not any(host in raw_url.lower() for host in (
-                        "schemas.android.com", "www.w3.org/", "xml.org/",
+                # DEX constants are separate string-id entries. Some apps store a
+                # Telegram ID key and its numeric value as separate literals.
+                if re.fullmatch(r"classes\d*\.dex", name.lower()) and any(
+                    TELEGRAM_ID_KEY_RE.search(text) for text in primary_strings
+                ):
+                    numeric_candidates = 0
+                    for text in primary_strings:
+                        numeric = text.strip()
+                        if re.fullmatch(r"-?\d{6,20}", numeric):
+                            telegram_ids.add(
+                                f"Possible Telegram ID-like numeric constant in {name}: {mask_identifier(numeric)}"
+                            )
+                            numeric_candidates += 1
+                            if numeric_candidates >= 12:
+                                break
+                for strings in candidates:
+                    for match in URL_RE.finditer(strings):
+                        raw_url = match.group(0).rstrip(".,;:)]}")
+                        if len(raw_url) <= 512 and not any(host in raw_url.lower() for host in (
+                            "schemas.android.com", "www.w3.org/", "xml.org/",
+                        )):
+                            urls.add(f"{redact_url(raw_url)} [file: {name}]")
+                    for match in KNOWN_HOST_RE.finditer(strings):
+                        raw_host = match.group(0).rstrip(".,;:)]}")
+                        if len(raw_host) <= 512:
+                            urls.add(f"{redact_url(raw_host)} [file: {name}]")
+                    for match in TELEGRAM_TOKEN_RE.finditer(strings):
+                        secret_indicators.add(
+                            f"Telegram bot-token-shaped value in {name}: {mask_secret(match.group(1))}"
+                        )
+                    for match in GOOGLE_KEY_RE.finditer(strings):
+                        secret_indicators.add(f"Google API-key-shaped value in {name}: {mask_secret(match.group(0))}")
+                    for match in AWS_KEY_RE.finditer(strings):
+                        secret_indicators.add(f"AWS access-key-shaped value in {name}: {mask_secret(match.group(0))}")
+                    for match in JWT_RE.finditer(strings):
+                        secret_indicators.add(f"JWT-shaped value in {name}: {mask_secret(match.group(0))}")
+                    for match in GITHUB_TOKEN_RE.finditer(strings):
+                        secret_indicators.add(f"GitHub-token-shaped value in {name}: {mask_secret(match.group(0))}")
+                    for match in SLACK_TOKEN_RE.finditer(strings):
+                        secret_indicators.add(f"Slack-token-shaped value in {name}: {mask_secret(match.group(0))}")
+                    for match in TELEGRAM_ID_RE.finditer(strings):
+                        telegram_ids.add(f"Telegram chat/owner/bot ID-like value in {name}: {mask_identifier(match.group(1))}")
+                    if TELEGRAM_ID_KEY_RE.search(strings) and not TELEGRAM_ID_RE.search(strings):
+                        telegram_ids.add(f"Telegram bot/chat/owner identifier keyword in {name}; no simple numeric value extracted")
+
+                    lower_strings = strings.lower()
+                    for marker in CODE_MARKERS:
+                        if marker.lower() in lower_strings:
+                            code_indicators.add(f"{marker} in {name}")
+                    if any(host in lower_strings for host in (
+                        "firebaseio.com", "firebaseapp.com", "firebasestorage.googleapis.com",
+                        "firebasedatabase.app", "googleapis.com/firebase", "firebaseinstallations.googleapis.com",
+                        "firestore.googleapis.com",
                     )):
-                        urls.add(redact_url(raw_url))
-                for match in TELEGRAM_TOKEN_RE.finditer(strings):
-                    secret_indicators.add(
-                        f"Telegram bot-token-shaped value in {name}: {mask_secret(match.group(1))}"
-                    )
-                for match in GOOGLE_KEY_RE.finditer(strings):
-                    secret_indicators.add(f"Google API-key-shaped value in {name}: {mask_secret(match.group(0))}")
-                for match in AWS_KEY_RE.finditer(strings):
-                    secret_indicators.add(f"AWS access-key-shaped value in {name}: {mask_secret(match.group(0))}")
-                for match in JWT_RE.finditer(strings):
-                    secret_indicators.add(f"JWT-shaped value in {name}: {mask_secret(match.group(0))}")
-                for match in GITHUB_TOKEN_RE.finditer(strings):
-                    secret_indicators.add(f"GitHub-token-shaped value in {name}: {mask_secret(match.group(0))}")
-                for match in SLACK_TOKEN_RE.finditer(strings):
-                    secret_indicators.add(f"Slack-token-shaped value in {name}: {mask_secret(match.group(0))}")
-                for match in TELEGRAM_ID_RE.finditer(strings):
-                    telegram_ids.add(f"Telegram chat/owner/bot ID-like value in {name}: {mask_identifier(match.group(1))}")
-                if TELEGRAM_ID_KEY_RE.search(strings) and not TELEGRAM_ID_RE.search(strings):
-                    telegram_ids.add(f"Telegram bot/chat/owner identifier keyword in {name}; no simple numeric value extracted")
-
-                lower_strings = strings.lower()
-                for marker in CODE_MARKERS:
-                    if marker.lower() in lower_strings:
-                        code_indicators.add(f"{marker} in {name}")
-                if any(host in lower_strings for host in (
-                    "firebaseio.com", "firebaseapp.com", "firebasestorage.googleapis.com",
-                    "firebasedatabase.app", "googleapis.com/firebase", "firebaseinstallations.googleapis.com",
-                )):
-                    firebase_indicators.add(f"Firebase endpoint/domain string in {name}")
-                if UPLOAD_RE.search(strings):
-                    upload_indicators.add(f"Upload/sync/collection-like path string in {name}")
-                for match in IP_RE.finditer(strings):
-                    octets = [int(part) for part in match.group(0).split(".")]
-                    if all(0 <= part <= 255 for part in octets):
-                        ip_indicators.add(f"{match.group(0)} in {name}")
+                        firebase_indicators.add(f"Firebase endpoint/domain string in {name}")
+                    if UPLOAD_RE.search(strings):
+                        upload_indicators.add(f"Upload/sync/collection-like path string in {name}")
+                    for match in IP_RE.finditer(strings):
+                        octets = [int(part) for part in match.group(0).split(".")]
+                        if all(0 <= part <= 255 for part in octets):
+                            ip_indicators.add(f"{match.group(0)} in {name}")
     except zipfile.BadZipFile as exc:
         raise ApkScanError(f"Invalid ZIP/APK archive: {exc}") from exc
 
@@ -391,7 +511,7 @@ def analyze_apk(path: Path, max_uncompressed_mb: int = 512, max_entry_mb: int = 
         if upload_indicators or any("sendDocument" in marker or "sendPhoto" in marker or "putFile(" in marker for marker in code_indicators):
             findings.append(Finding("HIGH", "Potential personal-data transfer path", "The APK combines network access, personal-data permissions, and upload/transfer-related strings. This is a stronger triage signal, but static strings still do not prove that user data was read or transmitted.", sorted(permissions.intersection(personal_permissions))))
     if any("api.telegram.org" in url.lower() for url in urls) or (secret_indicators and any("Telegram" in item for item in secret_indicators)):
-        findings.append(Finding("HIGH", "Telegram bot integration indicator", "Telegram API or bot-token-shaped strings were found. This may be a legitimate integration; determine who controls the bot and what data it receives.", sorted([u for u in urls if "api.telegram.org" in u.lower()] + [s for s in secret_indicators if "Telegram" in s])))
+        findings.append(Finding("REVIEW", "Telegram bot integration indicator", "Telegram API or bot-token-shaped strings were found. A Telegram endpoint alone may be a legitimate integration; treat a token plus upload/data-access indicators as a stronger signal.", sorted([u for u in urls if "api.telegram.org" in u.lower()] + [s for s in secret_indicators if "Telegram" in s])))
     if secret_indicators:
         findings.append(Finding("HIGH", "Hard-coded token / API-key patterns", "A string matches a common Telegram, Google, AWS, GitHub, Slack, or JWT-like credential pattern. Values are masked. Rotate any genuine exposed secret.", sorted(secret_indicators)))
     if telegram_ids:
@@ -411,7 +531,7 @@ def analyze_apk(path: Path, max_uncompressed_mb: int = 512, max_entry_mb: int = 
     overall = max((item.severity for item in findings), key=lambda severity: ranks.get(severity, 0), default="NONE")
     report = {
         "tool": "SafeAPK Inspector",
-        "version": "2.3.6",
+        "version": "2.4.2",
         "file": path.name,
         "file_size": path.stat().st_size,
         "sha256": sha256_file(path),

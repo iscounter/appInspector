@@ -37,6 +37,7 @@ import androidx.compose.material.icons.outlined.Assessment
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Dashboard
+import androidx.compose.material.icons.outlined.DataUsage
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Security
@@ -87,7 +88,8 @@ private enum class MainTab(val label: String, val icon: ImageVector) {
     HOME("Home", Icons.Outlined.Dashboard),
     APPS("Apps", Icons.Outlined.Apps),
     DEVICE("Device", Icons.Outlined.Smartphone),
-    REPORTS("Reports", Icons.Outlined.Assessment)
+    REPORTS("Reports", Icons.Outlined.Assessment),
+    TRAFFIC("Traffic", Icons.Outlined.DataUsage)
 }
 
 data class AppResultUi(
@@ -101,6 +103,14 @@ data class AppResultUi(
     val sha256: String,
     val summary: String,
     val reportText: String
+)
+
+data class TrafficResultUi(
+    val label: String,
+    val packages: List<String>,
+    val uid: Int,
+    val sentBytes: Long,
+    val receivedBytes: Long
 )
 
 data class DeviceSnapshot(
@@ -123,7 +133,11 @@ data class InspectorUiState(
     val lastScanAt: String = "Not scanned yet",
     val scanMessage: String = "Your installed apps will be checked on this device.",
     val selectedTitle: String? = null,
-    val selectedReport: String? = null
+    val selectedReport: String? = null,
+    val usageAccessGranted: Boolean = false,
+    val trafficLoading: Boolean = false,
+    val trafficResults: List<TrafficResultUi> = emptyList(),
+    val trafficMessage: String = "Allow Usage Access to see Android's historical per-app sent and received byte totals."
 )
 
 class MainActivity : ComponentActivity() {
@@ -138,7 +152,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val consented = getSharedPreferences("safeapk", MODE_PRIVATE).getBoolean("installed_scan_consent", false)
-        uiState = uiState.copy(consentAccepted = consented)
+        uiState = uiState.copy(consentAccepted = consented, usageAccessGranted = runCatching { NetworkUsageScanner(this).hasUsageAccess() }.getOrDefault(false))
         refreshDeviceSnapshot()
 
         setContent {
@@ -160,6 +174,8 @@ class MainActivity : ComponentActivity() {
                         if (uiState.consentAccepted) scanInstalledApps()
                     },
                     onRefreshDevice = { refreshDeviceSnapshot() },
+                    onRefreshTraffic = { refreshTrafficUsage() },
+                    onGrantUsageAccess = { openAndroidSettings(Settings.ACTION_USAGE_ACCESS_SETTINGS) },
                     onOpenSettings = { action -> openAndroidSettings(action) },
                     onShareReport = { title, report -> shareReport(title, report) }
                 )
@@ -177,6 +193,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         refreshDeviceSnapshot()
+        uiState = uiState.copy(usageAccessGranted = runCatching { NetworkUsageScanner(this).hasUsageAccess() }.getOrDefault(false))
         showNewInstallScanNoticeIfAvailable()
     }
 
@@ -233,12 +250,12 @@ class MainActivity : ComponentActivity() {
             total = 0,
             currentApp = "Preparing installed-app inventory…",
             appResults = emptyList(),
-            scanMessage = "Scanning installed APK files locally. No app is launched and no data is uploaded."
+            scanMessage = "Checking installed APKs locally. Unchanged apps reuse their private cached report; updated/new APKs are rescanned. No app is launched and no sample data is uploaded."
         )
         val includeSystem = uiState.includeSystemApps
         executor.execute {
             val results = runCatching {
-                InstalledAppScanner(packageManager).scanAll(includeSystem) { completed, total, current ->
+                InstalledAppScanner(this).scanAll(includeSystem) { completed, total, current ->
                     runOnUiThread {
                         uiState = uiState.copy(completed = completed, total = total, currentApp = current)
                     }
@@ -262,12 +279,58 @@ class MainActivity : ComponentActivity() {
                         currentApp = "Scan complete",
                         appResults = apps,
                         lastScanAt = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date()),
-                        scanMessage = "${apps.size} apps scanned • $high high-impact • $review need review"
+                        scanMessage = "${apps.size} apps checked • $high high-impact • $review need review • unchanged APK reports reused from local cache"
                     )
                 } else {
                     uiState = uiState.copy(
                         scanning = false,
                         scanMessage = "Scan failed: ${results.exceptionOrNull()?.message ?: "unknown error"}"
+                    )
+                }
+            }
+        }
+    }
+
+    private fun refreshTrafficUsage() {
+        if (uiState.trafficLoading) return
+        val scanner = NetworkUsageScanner(this)
+        if (!runCatching { scanner.hasUsageAccess() }.getOrDefault(false)) {
+            uiState = uiState.copy(
+                usageAccessGranted = false,
+                trafficMessage = "Usage Access is not enabled. Open Settings and allow SafeAPK Inspector, then return and refresh."
+            )
+            return
+        }
+        uiState = uiState.copy(
+            trafficLoading = true,
+            usageAccessGranted = true,
+            trafficMessage = "Reading Android's historical per-app network counters for the last 24 hours…"
+        )
+        executor.execute {
+            val result = runCatching { scanner.scanLast24Hours() }
+            runOnUiThread {
+                if (result.isSuccess) {
+                    val snapshot = result.getOrThrow()
+                    val rows = snapshot.usage.map { item ->
+                        TrafficResultUi(item.label, item.packages, item.uid, item.sentBytes, item.receivedBytes)
+                    }.filter { it.sentBytes > 0L || it.receivedBytes > 0L }
+                    val available = snapshot.availableTransports.joinToString().ifBlank { "none" }
+                    val unavailable = snapshot.unavailableTransports.joinToString()
+                    val transportNote = if (unavailable.isBlank()) "" else " Unavailable counters: $unavailable."
+                    val emptyNote = if (snapshot.availableTransports.isEmpty()) {
+                        " Android did not provide counters for any queried network type; this is not proof of zero traffic."
+                    } else {
+                        ""
+                    }
+                    uiState = uiState.copy(
+                        trafficLoading = false,
+                        trafficResults = rows,
+                        trafficMessage = "${rows.size} app UID(s) had non-zero counters in the last 24 hours. Sources queried: $available.$transportNote$emptyNote Android statistics may be delayed or bucketed."
+                    )
+                } else {
+                    uiState = uiState.copy(
+                        trafficLoading = false,
+                        trafficMessage = "Could not read network usage: ${result.exceptionOrNull()?.message ?: "unknown error"}"
                     )
                 }
             }
@@ -392,6 +455,8 @@ private fun SafeApkApp(
     onConsent: (Boolean) -> Unit,
     onIncludeSystemApps: (Boolean) -> Unit,
     onRefreshDevice: () -> Unit,
+    onRefreshTraffic: () -> Unit,
+    onGrantUsageAccess: () -> Unit,
     onOpenSettings: (String) -> Unit,
     onShareReport: (String, String) -> Unit
 ) {
@@ -429,9 +494,10 @@ private fun SafeApkApp(
                 MainTab.APPS -> AppsScreen(state, onScanInstalledApps, onIncludeSystemApps, onOpenReport)
                 MainTab.DEVICE -> DeviceScreen(device, onRefreshDevice, onOpenSettings)
                 MainTab.REPORTS -> ReportsScreen(state, onOpenReport)
+                MainTab.TRAFFIC -> TrafficScreen(state, onRefreshTraffic, onGrantUsageAccess)
             }
             Text(
-                "SAFEAPK INSPECTOR  •  v2.3.6  •  PRIVATE BY DESIGN",
+                "SAFEAPK INSPECTOR  •  v2.4.2  •  LOCAL ANALYSIS",
                 style = MaterialTheme.typography.labelSmall,
                 color = Color(0xFF8793A2),
                 modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp)
@@ -741,6 +807,86 @@ private fun DeviceScreen(device: DeviceSnapshot, onRefresh: () -> Unit, onOpenSe
             modifier = Modifier.padding(16.dp), color = Color(0xFF74501B), style = MaterialTheme.typography.bodySmall, lineHeight = 19.sp
         )
     }
+}
+
+@Composable
+private fun TrafficScreen(
+    state: InspectorUiState,
+    onRefresh: () -> Unit,
+    onGrantAccess: () -> Unit
+) {
+    ScreenTitle("Network activity", "Per-app data sent and received — last 24 hours")
+    Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(18.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                if (state.usageAccessGranted) "Usage Access enabled" else "Usage Access required",
+                fontWeight = FontWeight.Bold,
+                color = if (state.usageAccessGranted) Color(0xFF176A4E) else Color(0xFF8A5A00)
+            )
+            Text(
+                "Android can report historical bytes sent (TX) and received (RX) by app UID. This is real device traffic accounting, but it does not reveal the destination domain, Telegram bot, or contents of encrypted HTTPS uploads.",
+                style = MaterialTheme.typography.bodySmall,
+                color = Color(0xFF617386),
+                lineHeight = 19.sp
+            )
+            if (!state.usageAccessGranted) {
+                Button(onClick = onGrantAccess, modifier = Modifier.fillMaxWidth()) {
+                    Text("Open Usage Access settings")
+                }
+            } else {
+                Button(onClick = onRefresh, enabled = !state.trafficLoading, modifier = Modifier.fillMaxWidth()) {
+                    if (state.trafficLoading) CircularProgressIndicator(modifier = Modifier.size(17.dp), strokeWidth = 2.dp)
+                    else androidx.compose.material3.Icon(Icons.Outlined.Refresh, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text(if (state.trafficLoading) "Reading traffic…" else "Refresh network activity")
+                }
+            }
+        }
+    }
+    if (state.trafficMessage.isNotBlank()) {
+        Text(state.trafficMessage, style = MaterialTheme.typography.bodySmall, color = Color(0xFF68798B))
+    }
+    if (state.trafficResults.isEmpty()) {
+        EmptyCard(
+            if (!state.usageAccessGranted) "No network counters available" else "No non-zero traffic rows",
+            if (!state.usageAccessGranted) "Grant Usage Access above. Android will ask you to enable it manually." else "The last query returned no non-zero app counters. Read the status message above: Android may not have provided counters for one or more network types."
+        )
+    } else {
+        SectionHeading("Apps ranked by data sent", "TX ↓")
+        state.trafficResults.take(100).forEach { row ->
+            Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(15.dp)) {
+                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text(row.label, fontWeight = FontWeight.SemiBold, color = Color(0xFF263A4E))
+                    Text(row.packages.joinToString(), style = MaterialTheme.typography.labelSmall, color = Color(0xFF8291A0))
+                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        Text("Sent  ${formatTrafficBytes(row.sentBytes)}", color = Color(0xFFB54236), style = MaterialTheme.typography.labelMedium)
+                        Text("Received  ${formatTrafficBytes(row.receivedBytes)}", color = Color(0xFF285E88), style = MaterialTheme.typography.labelMedium)
+                    }
+                    if (row.packages.size > 1) {
+                        Text("Shared Android UID: counters may include more than one package.", style = MaterialTheme.typography.labelSmall, color = Color(0xFF9A6718))
+                    }
+                }
+            }
+        }
+    }
+    Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF4DE)), shape = RoundedCornerShape(16.dp)) {
+        Text(
+            "Important: high sent bytes can be normal for backups, video, chat, or cloud sync. These totals do not prove data theft. Domain-level monitoring requires a separate user-approved network monitor; encrypted HTTPS payloads remain unreadable without risky interception, which SafeAPK does not perform.",
+            modifier = Modifier.padding(15.dp), color = Color(0xFF74501B), style = MaterialTheme.typography.bodySmall, lineHeight = 19.sp
+        )
+    }
+}
+
+private fun formatTrafficBytes(bytes: Long): String {
+    if (bytes < 1024L) return "$bytes B"
+    val units = listOf("KB", "MB", "GB", "TB")
+    var value = bytes.toDouble() / 1024.0
+    var unit = 0
+    while (value >= 1024.0 && unit < units.lastIndex) {
+        value /= 1024.0
+        unit++
+    }
+    return String.format(java.util.Locale.US, "%.1f %s", value, units[unit])
 }
 
 @Composable

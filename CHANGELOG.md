@@ -1,5 +1,22 @@
 # Changelog
 
+## 2.4.2 —
+- Fixed a stale report banner that still labeled APK results as v2.4.0.
+- Bumped app version to 2.4.2 / version code 14 and cache scanner version so all installed APKs are rescanned with the corrected report.
+- Aligned Rust aggregate uncompressed scan budget to 220 MiB, matching Kotlin fallback bounds.
+- Classified a Telegram endpoint by itself as REVIEW instead of HIGH; token-shaped credentials remain HIGH, reducing false-positive severity for legitimate Telegram integrations.
+
+## 2.4.1 — DEX-aware Rust scan integration, scan cache and network-usage view
+
+- Fixed the core integration bug: Rust's detailed JSON findings are now consumed in the Kotlin report; the previous count-only second pass was removed.
+- Added DEX string-id/string-data extraction in both Rust and Kotlin fallback scanners, improving detection of literal Telegram/Firebase URLs and token strings stored in real DEX files.
+- Added bounded printable Base64 literal decoding to the Rust and Kotlin scanners.
+- Added a local installed-APK report cache keyed by package APK paths, file sizes and modification timestamps; unchanged APKs are not decompressed and rescanned on each launch.
+- Added split-APK handling to the post-install worker and explicit `UNSCANNED` status if any component could not be inspected.
+- Added an opt-in Traffic page backed by Android Usage Access and batched `NetworkStatsManager` per-UID byte counters for mobile, Wi-Fi and Ethernet over the last 24 hours. It does not claim to know the destination domain, Telegram bot, or HTTPS payload.
+- Added unit tests for DEX string extraction and a CI step to run Android local unit tests before packaging.
+- Bumped app version to 2.4.1 (version code 12).
+
 ## 2.3.6 — Clippy and API-24 dependency-floor fix
 
 - Replaced the manual character comparison closure with a Rust character-array pattern to satisfy Clippy with warnings denied.

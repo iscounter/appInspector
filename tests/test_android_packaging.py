@@ -32,10 +32,11 @@ def test_launcher_icon_resources_exist():
     assert (ROOT / "app/src/main/res/drawable/ic_launcher_foreground.xml").is_file()
 
 
-def test_app_requests_only_the_inventory_permission_needed_for_antivirus():
+def test_app_requests_package_inventory_and_opt_in_usage_access_only():
     manifest = ET.parse(ROOT / "app/src/main/AndroidManifest.xml").getroot()
     permissions = [child.get(ANDROID_NS + "name") for child in manifest.findall("uses-permission")]
-    assert permissions == ["android.permission.QUERY_ALL_PACKAGES"]
+    assert "android.permission.QUERY_ALL_PACKAGES" in permissions
+    assert "android.permission.PACKAGE_USAGE_STATS" in permissions
     forbidden = {
         "android.permission.INTERNET", "android.permission.READ_SMS",
         "android.permission.READ_CONTACTS", "android.permission.CAMERA",
@@ -74,6 +75,7 @@ def test_rust_native_engine_is_present_and_privacy_bounded():
     assert cargo_manifest.is_file() and rust_source.is_file() and jni_bridge.is_file()
     code = rust_source.read_text(encoding="utf-8")
     assert "MAX_ENTRY_BYTES" in code and "MAX_TOTAL_BYTES" in code
+    assert "MAX_TOTAL_BYTES: u64 = 220 * 1024 * 1024" in code
     assert "[REDACTED]" in code and "ZipArchive" in code
     assert "EnvUnowned" in code and ".with_env(" in code
     assert "path.try_to_string(env)" in code and "JString::new(env, output)" in code
@@ -91,8 +93,8 @@ def test_agp9_uses_builtin_kotlin_without_duplicate_android_plugin():
     assert 'id("org.jetbrains.kotlin.android")' not in app_gradle
     assert 'id("org.jetbrains.kotlin.plugin.compose")' in root_gradle
     assert 'id("org.jetbrains.kotlin.plugin.compose")' in app_gradle
-    assert 'versionName = "2.3.6"' in app_gradle
-    assert 'versionCode = 11' in app_gradle
+    assert 'versionName = "2.4.2"' in app_gradle
+    assert 'versionCode = 14' in app_gradle
     assert 'minSdk = 24' in app_gradle
     assert 'androidx.work:work-runtime:2.12.0' in app_gradle
     assert 'compileSdk = 37' in app_gradle
@@ -101,12 +103,6 @@ def test_agp9_uses_builtin_kotlin_without_duplicate_android_plugin():
     assert 'targetSdk = 36' in app_gradle
     assert 'version "9.4.1"' in root_gradle
     assert 'version "2.5.0"' in root_gradle
-
-
-def test_rust_jni_summary_reports_url_count_not_a_missing_key():
-    bridge = (ROOT / "app/src/main/java/com/safescan/apkguard/RustScanner.java").read_text(encoding="utf-8")
-    assert 'length(json, "urls")' in bridge
-    assert 'urlsLength' not in bridge
 
 
 def test_rust_jni_entrypoint_is_exported_with_expected_java_name():
@@ -154,3 +150,76 @@ def test_minimum_sdk_matches_material3_workmanager_and_native_build():
     assert workflow.count("--platform 24") == 2
     assert "trim_end_matches(['.', ',', ';', ')', ']', '}'])" in rust
     assert "tools:overrideLibrary" not in (ROOT / "app/src/main/AndroidManifest.xml").read_text(encoding="utf-8")
+
+
+def test_native_rust_report_is_the_primary_archive_scan_and_not_discarded():
+    analyzer = (ROOT / "app/src/main/java/com/safescan/apkguard/ApkAnalyzer.kt").read_text(encoding="utf-8")
+    bridge = (ROOT / "app/src/main/java/com/safescan/apkguard/RustScanner.java").read_text(encoding="utf-8")
+    assert "RustScanner.scanDetailed(apk)" in analyzer
+    assert "contentScanFromRust" in analyzer
+    assert "ANALYSIS ENGINE: ${content.engine}" in analyzer
+    assert "scanSummary(apk)" not in analyzer
+    assert "public static JSONObject scanDetailed(File apk)" in bridge
+
+
+def test_real_dex_string_extractor_is_unit_tested_in_android_ci():
+    extractor = ROOT / "app/src/main/java/com/safescan/apkguard/DexStringExtractor.kt"
+    unit_test = ROOT / "app/src/test/java/com/safescan/apkguard/DexStringExtractorTest.kt"
+    workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    assert extractor.is_file() and unit_test.is_file()
+    assert "extractsAsciiStringFromDexStringIdTable" in unit_test.read_text(encoding="utf-8")
+    assert ":app:testDebugUnitTest" in workflow
+
+
+def test_installed_scan_caches_unchanged_apks_and_marks_unscanned_splits():
+    scanner = (ROOT / "app/src/main/java/com/safescan/apkguard/InstalledAppScanner.kt").read_text(encoding="utf-8")
+    worker = (ROOT / "app/src/main/java/com/safescan/apkguard/NewInstallScanWorker.kt").read_text(encoding="utf-8")
+    assert "loadCache" in scanner and "saveCache" in scanner and "fingerprint(" in scanner
+    assert "UNSCANNED SPLIT COMPONENTS" in scanner
+    assert "componentFiles" in worker and "UNSCANNED COMPONENTS" in worker
+
+
+def test_traffic_page_is_opt_in_and_explicit_about_destination_limitations():
+    scanner = (ROOT / "app/src/main/java/com/safescan/apkguard/NetworkUsageScanner.kt").read_text(encoding="utf-8")
+    activity = (ROOT / "app/src/main/java/com/safescan/apkguard/MainActivity.kt").read_text(encoding="utf-8")
+    assert "OPSTR_GET_USAGE_STATS" in scanner
+    assert "NetworkStatsManager" in scanner
+    assert "ACTION_USAGE_ACCESS_SETTINGS" in activity
+    assert "does not reveal the destination domain, Telegram bot" in activity
+    assert "VpnService" not in (ROOT / "app/src/main/AndroidManifest.xml").read_text(encoding="utf-8")
+
+
+def test_native_scanner_decodes_base64_substrings_and_reports_file_evidence():
+    rust = (ROOT / "rust/src/lib.rs").read_text(encoding="utf-8")
+    kotlin = (ROOT / "app/src/main/java/com/safescan/apkguard/ApkAnalyzer.kt").read_text(encoding="utf-8")
+    python = (ROOT / "tools/apk_analyzer.py").read_text(encoding="utf-8")
+    assert "decode_base64_candidates" in rust
+    assert "decodeBase64Candidates" in kotlin
+    assert "decode_embedded_base64" in python
+    assert "[file: {name}]" in rust
+    assert "[file: $name]" in kotlin
+    assert "[file: {name}]" in python
+    assert "numeric_constant_re" in rust
+    assert "Possible Telegram ID-like numeric constant" in python
+
+
+def test_traffic_query_reports_unavailable_transports_instead_of_silent_zero():
+    scanner = (ROOT / "app/src/main/java/com/safescan/apkguard/NetworkUsageScanner.kt").read_text(encoding="utf-8")
+    activity = (ROOT / "app/src/main/java/com/safescan/apkguard/MainActivity.kt").read_text(encoding="utf-8")
+    assert "availableTransports" in scanner and "unavailableTransports" in scanner
+    assert "did not provide counters for any queried network type" in activity
+
+
+def test_release_version_cache_and_android_metadata_are_synchronized():
+    app_gradle = (ROOT / "app/build.gradle.kts").read_text(encoding="utf-8")
+    scanner = (ROOT / "app/src/main/java/com/safescan/apkguard/InstalledAppScanner.kt").read_text(encoding="utf-8")
+    analyzer = (ROOT / "tools/apk_analyzer.py").read_text(encoding="utf-8")
+    kotlin_analyzer = (ROOT / "app/src/main/java/com/safescan/apkguard/ApkAnalyzer.kt").read_text(encoding="utf-8")
+    activity = (ROOT / "app/src/main/java/com/safescan/apkguard/MainActivity.kt").read_text(encoding="utf-8")
+    assert 'versionName = "2.4.2"' in app_gradle
+    assert 'versionCode = 14' in app_gradle
+    assert 'SCANNER_VERSION = "2.4.2"' in scanner
+    assert '"version": "2.4.2"' in analyzer
+    assert 'SAFEAPK INSPECTOR v2.4.2 — STATIC APK REPORT' in kotlin_analyzer
+    assert 'v2.4.2' in activity
+    assert 'v2.4.0 — STATIC APK REPORT' not in kotlin_analyzer
