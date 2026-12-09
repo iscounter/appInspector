@@ -91,6 +91,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: '9.7.0'
+      - name: Run Android unit tests
+        run: gradle --no-daemon --stacktrace :app:testDebugUnitTest
       - name: Build Android debug APK
         run: gradle --no-daemon --stacktrace :app:assembleDebug
       - name: Verify APK package, launcher, signature, QUERY_ALL_PACKAGES, and Rust libraries
