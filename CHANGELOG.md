@@ -1,3 +1,8 @@
+## 2.4.3 — Rust 2021 syntax compatibility
+- Replaced the edition-2024 `if let` chain in the Base64 candidate scanner with nested `if` / `if let`, keeping the crate on Rust edition 2021.
+- Added a CI regression test to prevent edition-incompatible let-chain syntax from returning.
+- Bumped the app/report/cache version to 2.4.3 (Android versionCode 15) so installed reports refresh with this scanner build.
+
 # Changelog
 
 ## 2.4.2 —

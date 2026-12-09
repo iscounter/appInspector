@@ -1,10 +1,12 @@
-# SafeAPK Inspector 2.4.2
+# SafeAPK Inspector 2.4.3
 
 SafeAPK Inspector is an Android anti-malware triage app with an offline APK scanner, a Rust native archive-analysis core, and a Python CLI for deeper static analysis. It is defensive software: it never installs or launches samples, uploads device data, or attempts to take control of the phone.
 
 > **Build status:** this archive contains source code and CI build instructions. It is not itself an installable APK. The GitHub Actions workflow builds and verifies the APK, including its Rust JNI libraries. This workspace did not have Android SDK, Gradle, or Rust installed, so a device-install test has not been claimed.
 
-## What is new in 2.4.2
+## What is new in 2.4.3
+
+- Replaced Rust 2024-only `if let` chain syntax with nested Rust 2021-compatible conditionals so both rustfmt and Android NDK compilation can parse the crate. Added a regression test.
 
 - Extracted native Rust findings into the on-screen report (earlier builds discarded the Rust result and repeated the archive pass).
 - Actual DEX string-id parsing is used, with bounded Base64 token extraction inside configuration-like literals and a cautious heuristic for separate Telegram ID key/value constants.
@@ -21,7 +23,7 @@ SafeAPK Inspector is an Android anti-malware triage app with an offline APK scan
 - Fixed the AGP 9 build configuration to use built-in Kotlin rather than applying the removed/duplicate Android Kotlin plugin.
 - Fixed Rust JNI report output so the native engine reports the URL indicator count correctly.
 - Fixed the Rust Clippy `manual_pattern_char_comparison` lint using a char-array pattern.
-- Updated the app version to 2.4.2 (version code 14).
+- Updated the app version to 2.4.3 (version code 15).
 - Updated compile SDK to Android 17 QPR2 / API 37.2 for Compose 2026.12.00 and AndroidX dependencies requiring API 37.1+. The app continues to target API 36.
 - Raised `minSdk` to API 24 (Android 7.0) because Material 3 Ripple 1.5.0 declares API 24 as its minimum. WorkManager is now 2.12.0 and the Rust NDK build targets API 24. Android 6.0 / API 23 is no longer supported.
 
@@ -150,7 +152,7 @@ The Python scanner is independent of the Android app. It scans bounded ZIP entri
 
 ## GitHub Actions CI/CD
 
-See [CI_REMEDIATION_2.4.2.md](CI_REMEDIATION_2.4.2.md) for the API 37.2 / AAR metadata build fix. Previous JNI, Rust ZIP API, Ruff and formatting fixes are documented in [CI_REMEDIATION_2.3.4.md](CI_REMEDIATION_2.3.4.md).
+See [CI_REMEDIATION_2.4.2.md](CI_REMEDIATION_2.4.2.md) for the API 37.2 / AAR metadata build fix and [CI_REMEDIATION_2.4.3.md](CI_REMEDIATION_2.4.3.md) for the Rust 2021 syntax compatibility fix. Previous JNI, Rust ZIP API, Ruff and formatting fixes are documented in [CI_REMEDIATION_2.3.4.md](CI_REMEDIATION_2.3.4.md).
 
 `.github/workflows/ci.yml` runs:
 

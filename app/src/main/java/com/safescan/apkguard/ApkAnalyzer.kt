@@ -97,7 +97,7 @@ class ApkAnalyzer(private val packageManager: PackageManager) {
         val inventoryLines = content.fileInventory.take(100).map { "• $it" }
 
         val reportText = buildString {
-            appendLine("SAFEAPK INSPECTOR v2.4.2 — STATIC APK REPORT")
+            appendLine("SAFEAPK INSPECTOR v2.4.3 — STATIC APK REPORT")
             appendLine("ANALYSIS ENGINE: ${content.engine}")
             appendLine("APP: $appName")
             appendLine("PACKAGE: $packageName")

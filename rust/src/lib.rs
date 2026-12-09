@@ -243,10 +243,10 @@ fn decode_base64_candidates(value: &str) -> Vec<String> {
             cursor += 1;
         }
         let length = cursor.saturating_sub(start);
-        if (20..=8192).contains(&length)
-            && let Some(decoded_value) = decode_base64_candidate(&value[start..cursor])
-        {
-            decoded.push(decoded_value);
+        if (20..=8192).contains(&length) {
+            if let Some(decoded_value) = decode_base64_candidate(&value[start..cursor]) {
+                decoded.push(decoded_value);
+            }
         }
     }
     decoded

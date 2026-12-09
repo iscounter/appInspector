@@ -1,4 +1,4 @@
-SafeAPK Inspector 2.4.2 — corrected scanner report/version consistency
+SafeAPK Inspector 2.4.3 — Rust 2021 compatibility fix
 
 Implemented in source:
 - Rust JNI detailed archive findings are mapped into the on-device Kotlin report; the old duplicate summary-only scan is removed.
@@ -6,7 +6,10 @@ Implemented in source:
 - Findings include archive-file evidence labels; sensitive token/ID values are masked.
 - Installed-app scans cover base APKs and readable split APKs, cache unchanged files privately, and label incomplete split scans UNSCANNED.
 - Traffic view reports which Android transports returned historical per-UID TX/RX counters and avoids silently showing unavailable counters as zero.
-- App/report/cache version synchronized at 2.4.2 (Android versionCode 14).
+- App/report/cache version synchronized at 2.4.3 (Android versionCode 15).
+- Replaced a Rust 2024-only let-chain with nested conditionals compatible with the crate edition 2021.
+- Python tests: 34 passed in the local workspace.
+- Rust formatting/tests/Clippy, Android NDK build and APK install remain unverified here; GitHub Actions must confirm them.
 - Rust scan budget aligned to the Kotlin fallback at 220 MiB; Telegram endpoint-only indicators are REVIEW while token patterns remain HIGH.
 
 Local verification in this workspace:

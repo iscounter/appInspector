@@ -497,7 +497,7 @@ private fun SafeApkApp(
                 MainTab.TRAFFIC -> TrafficScreen(state, onRefreshTraffic, onGrantUsageAccess)
             }
             Text(
-                "SAFEAPK INSPECTOR  •  v2.4.2  •  LOCAL ANALYSIS",
+                "SAFEAPK INSPECTOR  •  v2.4.3  •  LOCAL ANALYSIS",
                 style = MaterialTheme.typography.labelSmall,
                 color = Color(0xFF8793A2),
                 modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp)

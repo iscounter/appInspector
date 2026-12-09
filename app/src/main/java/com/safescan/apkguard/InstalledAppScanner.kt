@@ -234,7 +234,7 @@ class InstalledAppScanner(private val context: Context) {
     }
 
     private companion object {
-        const val SCANNER_VERSION = "2.4.2"
+        const val SCANNER_VERSION = "2.4.3"
         const val MAX_CACHE_REPORT_CHARS = 80_000
     }
 }

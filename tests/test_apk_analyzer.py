@@ -42,7 +42,7 @@ def test_scanner_detects_known_static_indicators(tmp_path: Path) -> None:
     report = analyze_apk(apk_path)
 
     assert report["sha256"]
-    assert report["version"] == "2.4.2"
+    assert report["version"] == "2.4.3"
     assert report["manifest"]["package"] == "org.example.test"
     assert "android.permission.READ_MEDIA_IMAGES" in report["manifest"]["permissions"]
     assert any("Telegram bot-token-shaped" in item for item in report["indicators"]["secret_patterns_masked"])

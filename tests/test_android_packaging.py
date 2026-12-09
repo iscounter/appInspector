@@ -93,8 +93,8 @@ def test_agp9_uses_builtin_kotlin_without_duplicate_android_plugin():
     assert 'id("org.jetbrains.kotlin.android")' not in app_gradle
     assert 'id("org.jetbrains.kotlin.plugin.compose")' in root_gradle
     assert 'id("org.jetbrains.kotlin.plugin.compose")' in app_gradle
-    assert 'versionName = "2.4.2"' in app_gradle
-    assert 'versionCode = 14' in app_gradle
+    assert 'versionName = "2.4.3"' in app_gradle
+    assert 'versionCode = 15' in app_gradle
     assert 'minSdk = 24' in app_gradle
     assert 'androidx.work:work-runtime:2.12.0' in app_gradle
     assert 'compileSdk = 37' in app_gradle
@@ -103,6 +103,14 @@ def test_agp9_uses_builtin_kotlin_without_duplicate_android_plugin():
     assert 'targetSdk = 36' in app_gradle
     assert 'version "9.4.1"' in root_gradle
     assert 'version "2.5.0"' in root_gradle
+
+
+def test_rust_base64_scanner_avoids_edition_2024_let_chains():
+    cargo = (ROOT / "rust/Cargo.toml").read_text(encoding="utf-8")
+    rust = (ROOT / "rust/src/lib.rs").read_text(encoding="utf-8")
+    assert 'edition = "2021"' in cargo
+    assert "&& let Some(" not in rust
+    assert "if let Some(decoded_value) = decode_base64_candidate" in rust
 
 
 def test_rust_jni_entrypoint_is_exported_with_expected_java_name():
@@ -216,10 +224,10 @@ def test_release_version_cache_and_android_metadata_are_synchronized():
     analyzer = (ROOT / "tools/apk_analyzer.py").read_text(encoding="utf-8")
     kotlin_analyzer = (ROOT / "app/src/main/java/com/safescan/apkguard/ApkAnalyzer.kt").read_text(encoding="utf-8")
     activity = (ROOT / "app/src/main/java/com/safescan/apkguard/MainActivity.kt").read_text(encoding="utf-8")
-    assert 'versionName = "2.4.2"' in app_gradle
-    assert 'versionCode = 14' in app_gradle
-    assert 'SCANNER_VERSION = "2.4.2"' in scanner
-    assert '"version": "2.4.2"' in analyzer
-    assert 'SAFEAPK INSPECTOR v2.4.2 — STATIC APK REPORT' in kotlin_analyzer
-    assert 'v2.4.2' in activity
+    assert 'versionName = "2.4.3"' in app_gradle
+    assert 'versionCode = 15' in app_gradle
+    assert 'SCANNER_VERSION = "2.4.3"' in scanner
+    assert '"version": "2.4.3"' in analyzer
+    assert 'SAFEAPK INSPECTOR v2.4.3 — STATIC APK REPORT' in kotlin_analyzer
+    assert 'v2.4.3' in activity
     assert 'v2.4.0 — STATIC APK REPORT' not in kotlin_analyzer
